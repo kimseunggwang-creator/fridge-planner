@@ -1,0 +1,119 @@
+{
+  "store": "예시마트",
+  "total": 58490,
+  "items": [
+    {
+      "name": "국산양파1.5kg",
+      "price": 3980,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "닭가슴살500G",
+      "price": 6900,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "흰우유900ml",
+      "price": 2480,
+      "role": [
+        "side"
+      ]
+    },
+    {
+      "name": "국산두부300g",
+      "price": 1980,
+      "role": [
+        "side",
+        "main"
+      ]
+    },
+    {
+      "name": "특란10구",
+      "price": 4290,
+      "role": [
+        "main",
+        "side"
+      ]
+    },
+    {
+      "name": "새송이버섯(봉",
+      "price": 2490,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "대파1단",
+      "price": 2980,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "냉동왕교자1kg",
+      "price": 8980,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "우리밀식빵400g",
+      "price": 3500,
+      "role": [
+        "side",
+        "main"
+      ]
+    },
+    {
+      "name": "고추장500g",
+      "price": 6480,
+      "role": [
+        "seasoning"
+      ]
+    },
+    {
+      "name": "감자칩오리지널60",
+      "price": 1780,
+      "role": [
+        "snack"
+      ]
+    },
+    {
+      "name": "콜라500ml",
+      "price": 3200,
+      "role": [
+        "snack"
+      ]
+    },
+    {
+      "name": "주방세제1L",
+      "price": 4980,
+      "role": [
+        "none"
+      ]
+    },
+    {
+      "name": "키친타월4롤",
+      "price": 3980,
+      "role": [
+        "none"
+      ]
+    },
+    {
+      "name": "종량제봉투20L",
+      "price": 490,
+      "role": [
+        "none"
+      ]
+    }
+  ],
+  "private_strings": [
+    "5678",
+    "30817264",
+    "9410"
+  ]
+}

@@ -16,6 +16,7 @@ export type ReceiptItem = {
 };
 
 export type ReceiptResult = {
+  is_receipt?: boolean;
   store: string | null;
   date: string | null;
   time: string | null;
@@ -24,9 +25,11 @@ export type ReceiptResult = {
   check: { items_sum: number; matches: boolean };
 };
 
+// 최종 프롬프트 (실험에서 v3로 부르는 버전, 영수증이 아닌 사진 거절 포함)
 export const RECEIPT_PROMPT = `이 영수증 이미지를 분석해서 아래 형식의 JSON으로만 답해줘. JSON 외의 설명은 쓰지 마.
 
 {
+  "is_receipt": 이미지가 구매 영수증이면 true, 영수증이 아니면 false,
   "store": "영수증에 매장명이 보이면 그대로, 안 보이면 null",
   "date": "YYYY-MM-DD",
   "time": "HH:MM 또는 null",
@@ -63,6 +66,7 @@ confidence 기준 (하나라도 해당하면 low):
 상품이 무엇인지 명확하면, name을 일반적인 이름으로 바꿨더라도 high로 해.
 
 규칙:
+- 이미지가 영수증이 아니면 {"is_receipt": false, "items": []}만 답하고, 이미지 내용을 지어내지 마.
 - 영수증의 모든 상품을 빠짐없이 포함해.
 - 할인 항목은 해당 상품의 price에 반영하고 별도 항목으로 만들지 마.
 - 이미지에 보이지 않는 정보(매장명 등)는 브랜드나 상품명으로 추측하지 말고 null로 써.

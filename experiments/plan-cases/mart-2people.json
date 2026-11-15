@@ -1,0 +1,132 @@
+{
+  "description": "합성 마트 영수증 재료, 2인 3일",
+  "days": 3,
+  "settings": {
+    "people": 2,
+    "skipBreakfast": false,
+    "avoid": [],
+    "targetKcal": null
+  },
+  "ingredients": [
+    {
+      "id": 1,
+      "raw_name": "국산양파1.5kg",
+      "name": "양파",
+      "meal_role": "main",
+      "amount": 1500,
+      "unit": "g",
+      "storage": "room",
+      "shelf_life_days": 30,
+      "servings": 6,
+      "confidence": "high"
+    },
+    {
+      "id": 2,
+      "raw_name": "닭가슴살500G",
+      "name": "닭가슴살",
+      "meal_role": "main",
+      "amount": 500,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 3,
+      "servings": 3,
+      "confidence": "high"
+    },
+    {
+      "id": 3,
+      "raw_name": "흰우유900ml",
+      "name": "우유",
+      "meal_role": "side",
+      "amount": 900,
+      "unit": "ml",
+      "storage": "fridge",
+      "shelf_life_days": 10,
+      "servings": 4,
+      "confidence": "high"
+    },
+    {
+      "id": 4,
+      "raw_name": "국산두부300g",
+      "name": "두부",
+      "meal_role": "side",
+      "amount": 300,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 5,
+      "servings": 2,
+      "confidence": "high"
+    },
+    {
+      "id": 5,
+      "raw_name": "특란10구",
+      "name": "계란",
+      "meal_role": "main",
+      "amount": 10,
+      "unit": "개",
+      "storage": "fridge",
+      "shelf_life_days": 21,
+      "servings": 5,
+      "confidence": "high"
+    },
+    {
+      "id": 6,
+      "raw_name": "새송이버섯(봉",
+      "name": "새송이버섯",
+      "meal_role": "main",
+      "amount": 400,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 7,
+      "servings": 3,
+      "confidence": "low"
+    },
+    {
+      "id": 7,
+      "raw_name": "대파1단",
+      "name": "대파",
+      "meal_role": "main",
+      "amount": 1,
+      "unit": "단",
+      "storage": "fridge",
+      "shelf_life_days": 10,
+      "servings": 5,
+      "confidence": "high"
+    },
+    {
+      "id": 8,
+      "raw_name": "냉동왕교자1kg",
+      "name": "냉동만두",
+      "meal_role": "main",
+      "amount": 1000,
+      "unit": "g",
+      "storage": "freezer",
+      "shelf_life_days": 180,
+      "servings": 4,
+      "confidence": "high"
+    },
+    {
+      "id": 9,
+      "raw_name": "우리밀식빵400g",
+      "name": "식빵",
+      "meal_role": "side",
+      "amount": 400,
+      "unit": "g",
+      "storage": "room",
+      "shelf_life_days": 5,
+      "servings": 5,
+      "confidence": "high"
+    },
+    {
+      "id": 10,
+      "raw_name": "고추장500g",
+      "name": "고추장",
+      "meal_role": "seasoning",
+      "amount": 500,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 180,
+      "servings": null,
+      "confidence": "high"
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "description": "실제 영수증 재료, 기본 설정 3일",
+  "days": 3,
+  "settings": {
+    "people": 1,
+    "skipBreakfast": false,
+    "avoid": [],
+    "targetKcal": null
+  },
+  "ingredients": [
+    {
+      "id": 1,
+      "raw_name": "노브랜드 굿밀크우",
+      "name": "우유",
+      "meal_role": "side",
+      "amount": 1000,
+      "unit": "ml",
+      "storage": "fridge",
+      "shelf_life_days": 10,
+      "servings": 5,
+      "confidence": "low"
+    },
+    {
+      "id": 4,
+      "raw_name": "농심 올리브짜파게",
+      "name": "짜장라면",
+      "meal_role": "main",
+      "amount": 5,
+      "unit": "개",
+      "storage": "room",
+      "shelf_life_days": 180,
+      "servings": 5,
+      "confidence": "low"
+    },
+    {
+      "id": 5,
+      "raw_name": "산딸기 500g/박스",
+      "name": "산딸기",
+      "meal_role": "side",
+      "amount": 500,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 3,
+      "servings": 5,
+      "confidence": "high"
+    },
+    {
+      "id": 8,
+      "raw_name": "호주곡물오이스터블",
+      "name": "소고기 부채살",
+      "meal_role": "main",
+      "amount": 500,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 4,
+      "servings": 3,
+      "confidence": "low"
+    },
+    {
+      "id": 9,
+      "raw_name": "오뚜기 콤비네이션",
+      "name": "콤비네이션 피자",
+      "meal_role": "main",
+      "amount": 415,
+      "unit": "g",
+      "storage": "freezer",
+      "shelf_life_days": 270,
+      "servings": 2,
+      "confidence": "low"
+    },
+    {
+      "id": 11,
+      "raw_name": "CJ미니드레싱골라담",
+      "name": "샐러드 드레싱",
+      "meal_role": "seasoning",
+      "amount": 3,
+      "unit": "개",
+      "storage": "fridge",
+      "shelf_life_days": 90,
+      "servings": null,
+      "confidence": "low"
+    },
+    {
+      "id": 12,
+      "raw_name": "청정원허브맛솔트(",
+      "name": "허브맛 소금",
+      "meal_role": "seasoning",
+      "amount": 55,
+      "unit": "g",
+      "storage": "room",
+      "shelf_life_days": 730,
+      "servings": null,
+      "confidence": "high"
+    },
+    {
+      "id": 13,
+      "raw_name": "태국미니아스파라거",
+      "name": "미니 아스파라거스",
+      "meal_role": "main",
+      "amount": 200,
+      "unit": "g",
+      "storage": "fridge",
+      "shelf_life_days": 5,
+      "servings": 2,
+      "confidence": "high"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph Phone["아이폰 (웹앱)"]
+    A["영수증 촬영·앨범<br/>예시 영수증 체험"] --> C["재료 확인·수정<br/>냉장고 사진 추가<br/>식단 설정"]
+    C --> F["식단표"]
+    F --> R["레시피"]
+    L[("가계부·설정·식단<br/>기기에만 저장")]
+  end
+  subgraph Server["Next.js 서버 (Vercel)"]
+    B["/api/receipt"]
+    K["/api/fridge"]
+    D["/api/plan"]
+    E{"코드 검증<br/>재료 양·알레르기<br/>빈 끼니·칼로리"}
+    RC["/api/recipe"]
+  end
+  G[("Gemini API<br/>API 키는 서버에만")]
+  A -->|"사진 1600px 축소"| B --> G
+  B -->|"합계 검증"| C
+  C --> K --> G
+  C -->|"재료 + 기간 + 설정"| D --> G
+  D --> E
+  E -->|"문제 있음: 문제를 알려 재요청 (최대 3회)"| D
+  E -->|"통과"| F
+  R --> RC --> G
+  B --> L

@@ -1,0 +1,21 @@
+{
+  "store": null,
+  "total": 73550,
+  "items": [
+    { "name": "노브랜드 굿밀크우유", "price": 1680, "role": "side" },
+    { "name": "스마트알뜰양복커버", "price": 2590, "role": "none" },
+    { "name": "농심 포스틱 84g", "price": 1120, "role": "snack" },
+    { "name": "농심 올리브짜파게티", "price": 3850, "role": "main" },
+    { "name": "산딸기 500g/박스", "price": 6980, "role": "side" },
+    { "name": "(G)서핑여워터슈NY", "price": 19800, "role": "none" },
+    { "name": "대여용부직포쇼핑백", "price": 500, "role": "none" },
+    { "name": "호주곡물오이스터블레이드", "price": 14720, "role": "main" },
+    { "name": "오뚜기 콤비네이션 피자", "price": 5980, "role": "main" },
+    { "name": "꼬깔콘허니버터132G", "price": 1580, "role": "snack" },
+    { "name": "CJ미니드레싱골라담", "price": 3980, "role": "seasoning" },
+    { "name": "청정원허브맛솔트", "price": 1980, "role": "seasoning" },
+    { "name": "태국미니아스파라거스", "price": 4580, "role": "main" },
+    { "name": "롯데 수박바젤리 56", "price": 1960, "role": "snack" },
+    { "name": "바리스타 쇼콜라 325ml", "price": 2250, "role": "snack" }
+  ]
+}

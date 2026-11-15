@@ -1,159 +1,242 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReceiptResult } from "@/lib/receipt";
+import { toIngredients, type Ingredient } from "@/lib/ingredients";
+import { isValidationOk, toAttempt, type Attempt, type PlanApiResponse, type PlanResult } from "@/lib/plan";
+import { DEFAULT_SETTINGS, findAvoidWord, loadSettings, saveSettings, type Settings } from "@/lib/settings";
+import { addReceiptToLedger, loadLedger, removeLedgerEntry, type LedgerEntry } from "@/lib/ledger";
+import { clearSession, loadSession, saveSession } from "@/lib/session";
+import { errorText, isAbort, postJsonRaw } from "@/lib/client";
+import CaptureStep from "./components/CaptureStep";
+import EditStep from "./components/EditStep";
+import PlanView from "./components/PlanView";
+import LedgerView from "./components/LedgerView";
+import AboutSheet from "./components/AboutSheet";
+import InstallHint from "./components/InstallHint";
+import { useElapsed, waitMessage } from "./components/useElapsed";
 
-async function resizeImage(file: File, max = 1600): Promise<Blob> {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) =>
-    canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.85)
-  );
-}
+type Tab = "plan" | "ledger";
+type Step = "capture" | "edit" | "plan";
 
-const ROLE_LABEL: Record<string, string> = {
-  main: "주재료",
-  side: "곁들임",
-  seasoning: "양념",
-  snack: "간식",
-  none: "식품 아님",
-};
+const STEP_LABEL: Record<Step, string> = { capture: "① 영수증", edit: "② 재료·기간", plan: "③ 식단표" };
 
-const STORAGE_LABEL: Record<string, string> = {
-  fridge: "냉장",
-  freezer: "냉동",
-  room: "상온",
-};
+// 1차 생성 + 검증 실패 시 최대 2번 재요청 (요청마다 AI 호출 1번씩 따로 보냄)
+const MAX_ATTEMPTS = 3;
+
+type PlanApiError = { error?: string; rawText?: string; seconds?: number };
 
 export default function Home() {
-  const [preview, setPreview] = useState<string | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<ReceiptResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [tab, setTab] = useState<Tab>("plan");
+  const [step, setStep] = useState<Step>("capture");
+  const [receipt, setReceipt] = useState<ReceiptResult | null>(null);
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [planResult, setPlanResult] = useState<PlanResult | null>(null);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planAttempt, setPlanAttempt] = useState(1);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [showAbout, setShowAbout] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const planSec = useElapsed(planLoading);
+  const loadingText = waitMessage("plan", planSec, planAttempt);
 
-  function onSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setFile(f);
-    setPreview(URL.createObjectURL(f));
-    setResult(null);
-    setError(null);
+  // 처음 열 때 이 기기에 저장된 작업·설정·가계부 불러오기
+  useEffect(() => {
+    const s = loadSession();
+    if (s) {
+      setStep(s.step);
+      setReceipt(s.receipt);
+      setIngredients(s.ingredients);
+      setPlanResult(s.planResult);
+    }
+    setSettings(loadSettings());
+    setLedger(loadLedger());
+    setHydrated(true);
+  }, []);
+
+  // 작업 내용이 바뀔 때마다 저장 → 새로고침해도 유지
+  useEffect(() => {
+    if (hydrated) saveSession({ step, receipt, ingredients, planResult });
+  }, [hydrated, step, receipt, ingredients, planResult]);
+
+  function changeSettings(s: Settings) {
+    setSettings(s);
+    saveSettings(s);
   }
 
-  async function analyze() {
-    if (!file) return;
-    setLoading(true);
-    setError(null);
+  function handleAnalyzed(r: ReceiptResult) {
+    setReceipt(r);
+    setIngredients(toIngredients(r.items));
+    setPlanResult(null);
+    setPlanError(null);
+    setLedger(addReceiptToLedger(r));
+    setStep("edit");
+  }
+
+  async function generate(days: number) {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setPlanLoading(true);
+    setPlanAttempt(1);
+    setPlanError(null);
+
+    const snapshot = settings;
+    const usable = ingredients.filter((i) => !findAvoidWord(i.name, snapshot.avoid));
+    const attempts: Attempt[] = [];
+    let previous: { text: string; feedback: string } | undefined;
+    let last: PlanApiResponse | null = null;
+
     try {
-      const blob = await resizeImage(file);
-      const form = new FormData();
-      form.append("image", blob, "receipt.jpg");
-      const res = await fetch("/api/receipt", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setResult(data);
+      for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+        setPlanAttempt(n);
+        const { ok, status, data } = await postJsonRaw<PlanApiResponse & PlanApiError>(
+          "/api/plan",
+          { ingredients: usable, days, settings: snapshot, previous },
+          controller.signal
+        );
+
+        if (!ok) {
+          if (data.error === "INVALID_JSON" && n < MAX_ATTEMPTS) {
+            attempts.push({ attempt: n, seconds: data.seconds ?? 0, invalidJson: true, problems: [], avoidHits: [], missingMeals: 0 });
+            previous = {
+              text: data.rawText ?? "",
+              feedback: "JSON 형식이 올바르지 않아. 같은 형식의 올바른 JSON으로만 다시 답해줘.",
+            };
+            continue;
+          }
+          throw new Error(
+            data.error === "INVALID_JSON" ? "AI 응답 형식이 올바르지 않아요. 다시 시도해 주세요." : data.error ?? `서버 오류 (${status})`
+          );
+        }
+
+        attempts.push(toAttempt(n, data.seconds, data.validation));
+        last = data;
+        if (isValidationOk(data.validation) || !data.feedback) break;
+        // 앱(서버)이 찾은 문제를 AI에게 알려주고 다시 요청
+        previous = { text: data.rawText, feedback: data.feedback };
+      }
+
+      if (!last || last.plan.days.length === 0) throw new Error("식단을 만들지 못했어요. 다시 시도해 주세요.");
+      setPlanResult({ plan: last.plan, validation: last.validation, attempts, settings: snapshot, days });
+      setStep("plan");
+      window.scrollTo({ top: 0 });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "알 수 없는 오류가 발생했어요.");
+      if (!isAbort(e)) setPlanError(errorText(e));
     } finally {
-      setLoading(false);
+      setPlanLoading(false);
+      abortRef.current = null;
     }
   }
 
-  const foodItems =
-    result?.items.filter((it) => ["main", "side", "seasoning"].includes(it.meal_role)) ?? [];
-  const otherItems =
-    result?.items.filter((it) => !["main", "side", "seasoning"].includes(it.meal_role)) ?? [];
+  function cancelPlan() {
+    abortRef.current?.abort();
+  }
+
+  function restart() {
+    if (step === "plan" && !confirm("지금 식단을 지우고 새 영수증을 찍을까요?")) return;
+    cancelPlan();
+    setStep("capture");
+    setReceipt(null);
+    setIngredients([]);
+    setPlanResult(null);
+    setPlanError(null);
+    clearSession();
+  }
 
   return (
-    <main className="mx-auto min-h-screen max-w-md bg-white p-5 text-gray-900">
-      <h1 className="mb-1 text-2xl font-bold">🧾 냉장고 플래너</h1>
-      <p className="mb-6 text-sm text-gray-500">영수증을 찍으면 식단과 가계부를 만들어 드려요</p>
+    <main className="mx-auto min-h-screen max-w-md bg-gray-50 px-4 pb-24 pt-6 text-gray-900">
+      <header className="mb-4 flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">🧾 냉장고 플래너</h1>
+          <p className="text-sm text-gray-500">영수증 한 장으로 식단과 가계부를</p>
+        </div>
+        <div className="mt-1 flex items-center gap-3 text-sm text-gray-500">
+          {tab === "plan" && step !== "capture" && <button onClick={restart}>새 영수증</button>}
+          <button onClick={() => setShowAbout(true)} aria-label="AI 사용 안내">
+            ℹ️
+          </button>
+        </div>
+      </header>
 
-      <label className="block cursor-pointer rounded-2xl border-2 border-dashed border-gray-300 p-6 text-center">
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={onSelect}
-        />
-        {preview ? (
-          <img src={preview} alt="영수증" className="mx-auto max-h-64 rounded-lg" />
-        ) : (
-          <span className="text-gray-500">📷 눌러서 영수증 촬영하기</span>
-        )}
-      </label>
+      <InstallHint />
 
-      <button
-        onClick={analyze}
-        disabled={!file || loading}
-        className="mt-4 w-full rounded-2xl bg-green-600 py-4 font-semibold text-white disabled:bg-gray-300"
-      >
-        {loading ? "AI가 영수증을 읽는 중..." : "분석하기"}
-      </button>
+      {!hydrated ? (
+        <p className="py-20 text-center text-sm text-gray-400">불러오는 중…</p>
+      ) : (
+        <>
+          {tab === "plan" && (
+            <>
+              <ol className="mb-5 flex gap-1 text-xs">
+                {(Object.keys(STEP_LABEL) as Step[]).map((s) => (
+                  <li
+                    key={s}
+                    className={`flex-1 rounded-full py-1 text-center ${
+                      s === step ? "bg-green-600 font-semibold text-white" : "bg-white text-gray-400"
+                    }`}
+                  >
+                    {STEP_LABEL[s]}
+                  </li>
+                ))}
+              </ol>
 
-      {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>}
+              {step === "capture" && <CaptureStep onAnalyzed={handleAnalyzed} />}
 
-      {result && (
-        <section className="mt-6 space-y-6">
-          <div className="rounded-2xl bg-gray-50 p-4 text-sm">
-            <p>날짜: {result.date ?? "알 수 없음"}</p>
-            <p>매장: {result.store ?? "알 수 없음"}</p>
-            <p className="mt-1 text-lg font-bold">합계 {result.total.toLocaleString()}원</p>
-            {!result.check.matches && (
-              <p className="mt-2 text-orange-600">
-                ⚠️ 품목 합계({result.check.items_sum.toLocaleString()}원)가 영수증 합계와 달라요.
-                품목을 확인해 주세요.
-              </p>
-            )}
-          </div>
+              {step === "edit" && receipt && (
+                <EditStep
+                  receipt={receipt}
+                  ingredients={ingredients}
+                  onChange={setIngredients}
+                  onGenerate={generate}
+                  onCancel={cancelPlan}
+                  settings={settings}
+                  onSettingsChange={changeSettings}
+                  loading={planLoading}
+                  loadingText={loadingText}
+                  error={planError}
+                />
+              )}
 
-          <div>
-            <h2 className="mb-2 font-bold">🥬 식단에 쓸 재료 ({foodItems.length})</h2>
-            <ul className="space-y-2">
-              {foodItems.map((it) => (
-                <li
-                  key={it.id}
-                  className={`rounded-xl border p-3 text-sm ${
-                    it.confidence === "low" ? "border-yellow-400 bg-yellow-50" : "border-gray-200"
-                  }`}
-                >
-                  <div className="flex justify-between font-semibold">
-                    <span>{it.name}</span>
-                    <span>{it.price.toLocaleString()}원</span>
-                  </div>
-                  <div className="mt-1 text-gray-500">
-                    {ROLE_LABEL[it.meal_role]} · {it.amount}
-                    {it.storage && ` · ${STORAGE_LABEL[it.storage]} ${it.shelf_life_days}일`}
-                  </div>
-                  {it.confidence === "low" && (
-                    <div className="mt-1 text-yellow-700">확인 필요: 영수증 표기 "{it.raw_name}"</div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
+              {step === "plan" && planResult && (
+                <>
+                  <PlanView
+                    data={planResult}
+                    onBack={() => setStep("edit")}
+                    onRegenerate={() => generate(planResult.days)}
+                    onCancel={cancelPlan}
+                    regenerating={planLoading}
+                    loadingText={loadingText}
+                  />
+                  {planError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{planError}</p>}
+                </>
+              )}
+            </>
+          )}
 
-          <div>
-            <h2 className="mb-2 font-bold">🛒 기타 품목 ({otherItems.length})</h2>
-            <ul className="space-y-1 text-sm text-gray-600">
-              {otherItems.map((it) => (
-                <li key={it.id} className="flex justify-between">
-                  <span>
-                    {it.name} <span className="text-gray-400">({ROLE_LABEL[it.meal_role]})</span>
-                  </span>
-                  <span>{it.price.toLocaleString()}원</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
+          {tab === "ledger" && <LedgerView entries={ledger} onRemove={(key) => setLedger(removeLedgerEntry(key))} />}
+        </>
       )}
+
+      {showAbout && <AboutSheet onClose={() => setShowAbout(false)} />}
+
+      <nav className="fixed inset-x-0 bottom-0 border-t bg-white pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto grid max-w-md grid-cols-2 text-sm">
+          <button
+            onClick={() => setTab("plan")}
+            className={`py-3 ${tab === "plan" ? "font-bold text-green-700" : "text-gray-400"}`}
+          >
+            🍽️ 식단
+          </button>
+          <button
+            onClick={() => setTab("ledger")}
+            className={`py-3 ${tab === "ledger" ? "font-bold text-green-700" : "text-gray-400"}`}
+          >
+            📒 가계부
+          </button>
+        </div>
+      </nav>
     </main>
   );
 }

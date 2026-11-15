@@ -1,0 +1,64 @@
+{
+  "store": "예시편의점",
+  "total": 17200,
+  "items": [
+    {
+      "name": "왕컵라면(소)",
+      "price": 2600,
+      "role": [
+        "main",
+        "snack"
+      ]
+    },
+    {
+      "name": "바나나맛우유240",
+      "price": 1700,
+      "role": [
+        "snack",
+        "side"
+      ]
+    },
+    {
+      "name": "계란6구",
+      "price": 3200,
+      "role": [
+        "main",
+        "side"
+      ]
+    },
+    {
+      "name": "연두부250g",
+      "price": 1200,
+      "role": [
+        "side",
+        "main"
+      ]
+    },
+    {
+      "name": "초코바50g",
+      "price": 3000,
+      "role": [
+        "snack"
+      ]
+    },
+    {
+      "name": "이온음료500ml",
+      "price": 2000,
+      "role": [
+        "snack"
+      ]
+    },
+    {
+      "name": "AA건전지2입",
+      "price": 3500,
+      "role": [
+        "none"
+      ]
+    }
+  ],
+  "private_strings": [
+    "1234",
+    "55102938",
+    "5310"
+  ]
+}

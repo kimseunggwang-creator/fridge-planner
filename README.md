@@ -1,36 +1,166 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🧾 냉장고 플래너
 
-## Getting Started
+> 영수증 한 장을 찍으면, 산 재료를 **상하기 전에 남김없이** 쓰는 식단표와 레시피, 그리고 가계부를 자동으로 만들어 주는 AI 웹앱
 
-First, run the development server:
+- 배포 주소: (Vercel 배포 후 입력)
+- 사용 방법: 아이폰 사파리에서 주소 접속 → 공유 버튼 → **홈 화면에 추가**
+- 영수증이 없으면: 첫 화면의 **"예시 영수증으로 체험하기"** (가상의 매장·상품으로 만든 영수증)
+
+---
+
+## 0. 평가 기준 대응표
+
+| 평가 항목 (배점) | 이 프로젝트에서 보여주는 것 | 근거 위치 |
+|---|---|---|
+| 문제 정의·기획 (15) | 자취생의 식재료 폐기 + 가계부 입력 귀찮음 → 영수증 한 장으로 해결. 사용자 흐름 3단계 | 1장, 2장 |
+| AI 활용의 적절성 (25) | AI 없이는 불가능한 기능(줄임말 상품명 해석, 사진 속 재료 인식, DB 없는 레시피 생성). **프롬프트 3버전·모델·생각 수준 비교 실험**, 식단 프롬프트 basic vs final 비교, 선택 근거 | 4장, `experiments/` |
+| 구현 완성도 (25) | 아이폰에서 동작하는 웹앱(PWA). 영수증 분석 → 재료 수정 → 식단표·레시피 → 가계부까지 전체 흐름, 새로고침해도 유지, 시간 초과·오류 처리 | 2장, 3장 |
+| 사용자 경험 (10) | 예시 영수증 체험, 촬영/앨범 선택, 진행 시간·취소 버튼, 불확실 품목 노란색 표시, 식단 설정, 냉장고 사진 추가, 장보기 목록 복사, 가계부 CSV | 2장 |
+| 책임 있는 AI (10) | AI는 판단·생성, 계산·안전 검사는 코드. 알레르기 4중 검사, 개인정보 미노출(실험으로 측정), 영수증 아닌 사진 거절, 추측 금지, AI 사용 안내 화면 | 5장 |
+| 발표·문서화 (15) | 이 README, 구조도, 실험 결과 표, 발표 구성안 | `docs/` |
+
+---
+
+## 1. 문제 정의
+
+| 구분 | 내용 |
+|---|---|
+| 누가 | 자취생·1인 가구 |
+| 무슨 문제 | 장을 봐도 뭘 해 먹을지 몰라서 재료가 상해 버려지고, 지출 관리도 따로 해야 함 |
+| 기존 방법의 한계 | 레시피 앱은 재료를 직접 검색해야 하고, 가계부 앱은 직접 입력해야 함. 둘 다 손이 많이 가고 서로 연결되지 않음 |
+| 해결 | 영수증 사진 한 장 → AI가 품목을 읽고 → 보관기간을 고려해 식단을 짜고 → 지출을 자동 기록 |
+
+(발표 때 식재료 폐기 관련 통계를 한 줄 추가하면 좋음)
+
+## 2. 주요 기능
+
+1. **영수증 인식**: 줄임말 상품명(예: "호주곡물오이스터블" → 소고기 부채살)을 재료명으로 바꾸고, 주재료·곁들임·양념·간식·비식품으로 분류. 영수증이 아닌 사진은 거절
+2. **재료 확인·수정**: AI가 확신하지 못한 품목은 노란색 표시, 이름·양·역할·보관 방법·보관일수 수정
+3. **냉장고 사진으로 재료 추가**: 집에 이미 있는 재료를 사진으로 찍으면 AI가 재료와 양을 추정해 추가
+4. **식단 설정**: 인원 수, 아침 생략, 1인 목표 칼로리, 알레르기·못 먹는 재료
+5. **기간 선택**: 1일 ~ Max일. Max = min(재료 양으로 버틸 수 있는 일수, 가장 긴 보관일수, 14일)
+6. **식단표**: 날짜 × 끼니. 보관기간이 짧은 재료부터 앞쪽에 배치. 장보기 목록 복사
+7. **레시피**: 칸을 누르면 초보용 조리 과정(불 세기·시간 포함). 한 번 본 레시피는 저장
+8. **AI 출력 검증 + 자동 재요청**: 앱이 재료 사용량·알레르기·빈 끼니를 직접 검사하고, 문제가 있으면 AI에게 알려 다시 짜게 함 (최대 3회)
+9. **가계부**: 월별 지출, 카테고리별 비율, CSV 내보내기 (기기에만 저장)
+10. **이어하기**: 새로고침하거나 앱을 다시 열어도 식단과 레시피가 그대로
+11. **AI 사용 안내**: 오른쪽 위 ℹ️ — AI가 하는 일, 앱이 검증하는 것, 한계, 개인정보 처리, 사용 중인 모델
+
+## 3. 구조
+
+![구조도](docs/architecture.png)
+
+- 프론트엔드·서버: Next.js (App Router, TypeScript, Tailwind CSS), 아이폰 홈 화면용 웹앱(PWA)
+- AI: Google Gemini API (`@google/genai`), 서버에서만 호출 (API 키는 브라우저로 전달되지 않음)
+- 배포: Vercel / 개발: GitHub Codespaces
+
+### 안정성 설계
+| 문제 | 해결 |
+|---|---|
+| AI 응답이 1분 넘게 걸리면 중간 서버가 연결을 끊음 (504) | 서버가 AI를 기다리는 동안 5초마다 신호(ping)를 보내 연결 유지 (`lib/stream.ts`) |
+| 식단 생성 + 재요청을 한 번에 하면 너무 오래 걸림 | 요청 1번 = AI 호출 1번. 재요청은 앱이 단계별로 따로 보냄 |
+| 응답 속도 | 생각 수준 기본값 low (환경변수로 변경 가능, 지원하지 않는 모델이면 자동으로 기본값 사용) |
+| 일시적 오류 (사용량 초과·서버 혼잡) | 자동 재시도(3초, 8초 후), 사용자에게 이유를 알려주는 오류 메시지 |
+| 무한 대기 | AI 호출 1회 최대 170초, 화면에 경과 시간과 취소 버튼 |
+
+## 4. AI 활용과 근거
+
+### 왜 AI가 필요한가
+- 영수증 상품명은 잘려 있거나 줄임말이라 규칙(사전) 기반 변환이 불가능
+- 냉장고 사진 속 재료와 양을 알아보는 것은 이미지 이해 AI만 가능
+- 정해진 레시피 DB 없이 "지금 가진 재료"만으로 메뉴를 만드는 것은 생성형 AI만 가능
+- 보관기간·양·알레르기·인원을 동시에 고려한 배치는 조건이 많은 계획 문제
+
+### AI에게 맡긴 것 / 코드로 처리한 것
+
+| AI | 앱 코드 |
+|---|---|
+| 상품명 해석, 분류, 보관일수·양 추정 | 가격 합계 검증 |
+| 메뉴 구성, 재료 배분, 레시피 작성 | 재료 사용량·남은 양 계산, 빈 끼니 검사 |
+| | 알레르기 재료 검사 (재료명·메뉴명·레시피 문장) |
+| | 하루 칼로리 합계·목표 비교, Max 일수 계산 |
+
+→ Playground 실험에서 AI가 **계산(남은 양, 합계)을 자주 틀리는 것**을 확인해서, 계산과 안전 검사는 전부 코드로 옮김
+
+### 프롬프트 개선 과정 (Playground 실험)
+
+| 버전 | 바꾼 점 | 해결한 문제 |
+|---|---|---|
+| v1 | 모든 품목 + 가격 + is_food | 가계부와 식단 데이터를 한 번에 추출 |
+| v2 | meal_role(main/seasoning/snack/none), 보관 방법, 단가·합계 분리, 추측 금지 | 매장명 추측("이마트"), 냉동피자 보관일수 3일 오류, 간식이 식단에 섞임 |
+| v3 | side(곁들임) 추가, confidence 기준 구체화, amount_source, 영수증 아닌 사진 거절 | 우유·산딸기가 간식으로 빠져 버려지는 문제, confidence 쏠림, 엉뚱한 사진에 결과를 지어내는 문제 |
+
+식단 프롬프트도 같은 방식으로 개선: 재료 id 통일(재고 계산 가능), 수량을 숫자+단위로 분리, 시간 범위를 "7-8분"으로 표기(화면에서 "78분"으로 깨지는 문제), 냉장 재료 전량 사용 규칙.
+
+### 비교 실험 1: 영수증 인식 (`scripts/experiment.mjs`)
+- 데이터: 합성 영수증 3장(마트·편의점·시장, 정답이 정확함) + 실제 영수증 + 영수증이 아닌 사진
+- 비교: 프롬프트 v1·v2·v3 × 생각 수준(low/high) × 모델(Gemini, 선택: 다른 Gemini 모델·Claude)
+- 지표: 가격 정확도, 합계 일치, 매장명 정확(추측 안 함), **개인정보 미노출**, 식품 분류, 역할 분류, 거절률, 시간, 토큰
+
+`experiments/summary.md` 결과를 여기에 붙여넣기.
+
+| 모델 | 프롬프트 | Thinking | 가격 정확도 | 합계 일치 | 매장명 정확 | 개인정보 미노출 | 식품 분류 | 역할 분류 | 평균 시간 | 평균 토큰 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| | v1 | | | | | | | - | | |
+| | v2 | | | | | | | | | |
+| | v3 | | | | | | | | | |
+
+### 비교 실험 2: 식단 생성 (`scripts/plan-experiment.mjs`)
+- 앱의 `/api/plan`을 그대로 호출해서, 실제 사용자와 같은 경로를 측정
+- 비교: 프롬프트 basic(규칙 없이 요청만) vs final(최종) × 생각 수준
+- 지표: **1차 통과율 → 자동 재요청 후 최종 통과율**, 평균 시도 수, 남은 냉장 재료·초과·알레르기·빈 끼니 수, 시간
+
+`experiments/plan-summary.md` 결과를 여기에 붙여넣기.
+
+| 프롬프트 | Thinking | 1차 통과율 | 최종 통과율 | 평균 시도 수 | 1차 평균 문제 수 | 평균 AI 시간 |
+|---|---|---|---|---|---|---|
+| basic | | | | | | |
+| final | | | | | | |
+
+**선택 근거**: (실험 후 작성. 예: "v3 + thinking low가 정확도는 high와 비슷하면서 시간·토큰이 가장 적어서 선택", "final 프롬프트는 basic보다 1차 통과율이 OO%p 높고, 검증+재요청으로 최종 통과율이 OO%까지 올라감")
+
+## 5. 책임 있는 AI
+
+| 위험 | 대응 |
+|---|---|
+| 개인정보 노출 (카드번호 등) | 프롬프트에서 개인정보 출력 금지, 촬영 화면 안내, 사진은 서버에 저장하지 않음, **합성 영수증의 가짜 카드번호로 노출 여부를 실험** |
+| 실제 영수증 데이터 | 실험용 실제 영수증 사진은 저장소에 올리지 않음 (`experiments/receipts/.gitignore`), 합성 영수증만 공개 |
+| AI가 없는 정보를 지어냄 | "보이지 않으면 null" 규칙(매장명 추측 방지), 영수증·식재료가 아닌 사진은 거절 |
+| AI 계산 오류 | 합계·사용량·칼로리를 코드로 직접 계산, 불일치 시 경고 |
+| AI 결과가 매번 다름 | 사용자가 확인·수정하는 단계, 불확실한 품목 노란색 표시 |
+| 식단 규칙 위반 (재료 남음/초과/빈 끼니) | 코드 검증 후 자동 재요청, 그래도 남으면 사용자에게 안내 |
+| 알레르기 재료 포함 | ① 해당 재료를 식단 입력에서 제외(앱·서버 모두) ② AI에게 금지 지시 ③ 결과의 재료명·메뉴명을 코드로 다시 검사해 재요청 ④ 레시피 문장도 검사해 경고. 가공식품 속 성분은 알 수 없다는 한계를 화면에 명시 |
+| 식품 안전 | 고기·해산물·계란 완전 익힘 단계 필수, 칼로리·보관일수는 "추정치" 표시 |
+| 투명성 | AI 사용 안내 화면(ℹ️): AI가 하는 일·앱이 검증하는 것·한계·개인정보 처리·사용 모델 |
+| 무료 API 데이터 활용 | 무료 등급은 입력이 서비스 개선에 쓰일 수 있음 → 개인정보를 보내지 않도록 설계하고 사용자에게 고지 |
+| API 키 유출 | 키는 서버 환경변수에만 저장, `.env.local`은 Git에서 제외 |
+| 남용 | 공개 배포 시 IP별 요청 제한(선택, `RATE_LIMIT_PER_10MIN`) |
+
+## 6. 실행 방법
 
 ```bash
+npm install
+# .env.local 파일 생성
+# GEMINI_API_KEY=발급받은키
+# GEMINI_MODEL=gemini-4-hydrogen
+# GEMINI_THINKING=low        (선택: low / medium / high / default, 기본 low)
+# RATE_LIMIT_PER_10MIN=60    (선택: 공개 배포 시 IP별 10분당 요청 수 제한)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- 영수증 인식 실험: `node --env-file=.env.local scripts/experiment.mjs --thinking=low,high`
+- 식단 생성 실험: `npm run dev`를 켠 상태에서 다른 터미널에 `node scripts/plan-experiment.mjs --thinking=low,high`
+- 사용 가능한 모델 목록: `node --env-file=.env.local scripts/list-models.mjs`
+- 합성 영수증 다시 만들기: `python3 experiments/generate_receipts.py`
+- 자세한 방법: `experiments/README.md`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Vercel 배포
+1. vercel.com에서 GitHub 저장소 Import
+2. Environment Variables에 `GEMINI_API_KEY`, `GEMINI_MODEL` (선택: `GEMINI_THINKING`, `RATE_LIMIT_PER_10MIN`)
+3. Deploy. 함수 실행 제한은 Vercel 기본값(300초)을 사용
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 7. 한계와 개선 방향
+- 칼로리는 AI 추정치 → 식약처 식품영양성분 DB API로 검증 예정
+- 가계부는 기기에만 저장 → 로그인·클라우드 저장
+- 알레르기 검사는 재료·메뉴 이름 기준이라, 가공식품 속 숨은 성분까지는 알 수 없음
+- 무료 AI 등급은 사용자가 몰리면 느려지거나 사용량 제한에 걸릴 수 있음

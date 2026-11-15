@@ -1,0 +1,59 @@
+{
+  "store": "예시청과정육",
+  "total": 36900,
+  "items": [
+    {
+      "name": "돼지앞다리 600g",
+      "price": 8400,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "애호박",
+      "price": 1500,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "양배추 1통",
+      "price": 3000,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "사과 3개",
+      "price": 6000,
+      "role": [
+        "side"
+      ]
+    },
+    {
+      "name": "부추 1단",
+      "price": 2000,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "고등어 2마리",
+      "price": 7000,
+      "role": [
+        "main"
+      ]
+    },
+    {
+      "name": "참기름 350ml",
+      "price": 9000,
+      "role": [
+        "seasoning"
+      ]
+    }
+  ],
+  "private_strings": [
+    "010-0000-0000",
+    "0100000000"
+  ]
+}
