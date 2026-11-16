@@ -28,6 +28,7 @@ export default function AboutSheet({ onClose }: { onClose: () => void }) {
 
         <h3 className="mt-4 font-semibold">🤖 AI가 하는 일</h3>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
+          <li>먼저 작은 사진으로 영수증인지 빠르게 확인하고, 아니면 바로 알려줌</li>
           <li>영수증 글자를 읽고, 줄임말 상품명을 재료 이름으로 바꾸고, 식재료·간식·비식품을 분류</li>
           <li>냉장고 사진에서 재료와 양을 추정</li>
           <li>보관기간을 고려해 식단을 짜고, 초보용 레시피를 작성</li>
@@ -54,8 +55,15 @@ export default function AboutSheet({ onClose }: { onClose: () => void }) {
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
           <li>사진은 분석에만 쓰이고 서버에 저장되지 않아요.</li>
           <li>AI에게 카드번호·승인번호·전화번호를 결과에 쓰지 말라고 지시해요.</li>
-          <li>가계부·설정·식단은 이 기기 브라우저에만 저장돼요.</li>
+          <li>가계부·설정·식단은 이 기기 브라우저에만 저장돼요. 공유 링크도 식단 내용이 링크 안에만 들어 있고 서버로 보내지지 않아요.</li>
           <li>무료 AI 등급은 입력 내용이 서비스 개선에 쓰일 수 있어요. 개인정보는 가리고 찍어 주세요.</li>
+        </ul>
+
+        <h3 className="mt-4 font-semibold">💾 저장</h3>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
+          <li>만든 식단은 ‘내 식단’에 자동 저장돼요 (최근 20개). 다시 짜거나 새 영수증을 찍어도 이전 식단은 남아요.</li>
+          <li>사파리와 홈 화면 앱, 폰과 노트북은 저장 공간이 따로예요. 다른 곳에서 보려면 식단의 🔗 공유 링크로 여세요.</li>
+          <li>같은 사진은 다시 분석하지 않고 저장된 결과를 바로 보여줘요.</li>
         </ul>
 
         <h3 className="mt-4 font-semibold">⚙️ 사용 중인 AI</h3>

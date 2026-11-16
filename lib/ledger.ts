@@ -54,3 +54,4 @@ export function removeLedgerEntry(key: string): LedgerEntry[] {
   saveLedger(next);
   return next;
 }
+export const LEDGER_STORAGE_KEY = STORAGE_KEY;

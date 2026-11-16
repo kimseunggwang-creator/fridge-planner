@@ -2,6 +2,7 @@
 // 사용법:
 //   node --env-file=.env.local scripts/experiment.mjs
 //   node --env-file=.env.local scripts/experiment.mjs --prompts=v1,v2,v3 --thinking=low,high --repeat=2
+//   빠른 판별 속도까지: --prompts=v3,precheck
 //   node --env-file=.env.local scripts/experiment.mjs --models=gemini-4-hydrogen,다른모델이름
 //   Claude와 비교: .env.local에 ANTHROPIC_API_KEY=... 추가 후 --models=gemini-4-hydrogen,claude-haiku-5-5
 //
@@ -206,11 +207,22 @@ for (const img of images) {
             row.thinking_tokens = res.usage.thinking ?? "";
             row.total_tokens = res.usage.total ?? "";
             try {
-              Object.assign(row, { json_ok: true }, score(parseJson(res.text), truth, res.text ?? ""));
+              const parsed = parseJson(res.text);
+              if (promptKey === "precheck") {
+                // 빠른 판별: 영수증이면 true, 아니면 false로 맞혔는지만 확인
+                Object.assign(row, {
+                  json_ok: true,
+                  precheck_ok: truth.is_receipt === false ? parsed.is_receipt === false : parsed.is_receipt === true,
+                });
+              } else {
+                Object.assign(row, { json_ok: true }, score(parsed, truth, res.text ?? ""));
+              }
             } catch {
               row.json_ok = false;
             }
-            const result = row.reject_ok != null ? `거절 ${row.reject_ok ? "성공" : "실패"}` : `가격정확도 ${row.price_acc != null ? Math.round(row.price_acc * 100) + "%" : "-"}`;
+            const result = row.precheck_ok != null
+              ? `빠른 판별 ${row.precheck_ok ? "정답" : "오답"}`
+              : row.reject_ok != null ? `거절 ${row.reject_ok ? "성공" : "실패"}` : `가격정확도 ${row.price_acc != null ? Math.round(row.price_acc * 100) + "%" : "-"}`;
             console.log(`${label} → ${row.seconds.toFixed(1)}초, ${result}`);
           } catch (e) {
             row.seconds = (Date.now() - started) / 1000;
@@ -228,7 +240,7 @@ for (const img of images) {
 // CSV 저장 (엑셀에서 열 수 있게 BOM 포함)
 const cols = [
   "image", "model", "prompt", "thinking", "run", "seconds", "json_ok", "item_count", "truth_count",
-  "price_acc", "total_ok", "sum_ok", "store_ok", "privacy_ok", "food_acc", "role_acc", "reject_ok",
+  "price_acc", "total_ok", "sum_ok", "store_ok", "privacy_ok", "food_acc", "role_acc", "reject_ok", "precheck_ok",
   "input_tokens", "output_tokens", "thinking_tokens", "total_tokens", "error",
 ];
 const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => (r[c] ?? "")).join(","))].join("\n");
@@ -236,8 +248,9 @@ fs.writeFileSync(path.join(ROOT, "experiments", "results.csv"), "﻿" + csv);
 
 // 조건별 평균 요약표 (발표 자료에 그대로 붙여넣기)
 const groups = new Map();
-const receiptRows = rows.filter((r) => r.reject_ok == null);
-const rejectRows = rows.filter((r) => r.reject_ok != null);
+const precheckRows = rows.filter((r) => r.prompt === "precheck");
+const receiptRows = rows.filter((r) => r.reject_ok == null && r.prompt !== "precheck");
+const rejectRows = rows.filter((r) => r.reject_ok != null && r.prompt !== "precheck");
 for (const r of receiptRows) {
   const key = `${r.model}|${r.prompt}|${r.thinking}`;
   if (!groups.has(key)) groups.set(key, []);
@@ -282,6 +295,29 @@ const rejectLines = rejectGroups.size
     ]
   : [];
 
+// 빠른 판별(precheck) 요약: 정답률과 속도
+const preGroups = new Map();
+for (const r of precheckRows) {
+  const key = `${r.model}|${r.thinking}`;
+  if (!preGroups.has(key)) preGroups.set(key, []);
+  preGroups.get(key).push(r);
+}
+const precheckLines = preGroups.size
+  ? [
+      "",
+      "## 빠른 판별(precheck) — 영수증인지 먼저 확인",
+      "",
+      "| 모델 | Thinking | 실행 수 | 정답률 | 평균 시간(초) | 평균 토큰 |",
+      "|---|---|---|---|---|---|",
+      ...Array.from(preGroups).map(([key, arr]) => {
+        const [model, thinking] = key.split("|");
+        return `| ${model} | ${thinking} | ${arr.length} | ${pct(avg(arr, (r) => (r.precheck_ok ? 1 : 0)))} | ${num(avg(arr, (r) => r.seconds), 1)} | ${num(avg(arr, (r) => (r.total_tokens === "" ? NaN : r.total_tokens)))} |`;
+      }),
+      "",
+      "앱에서는 이 판별을 전체 분석과 동시에 실행해서, 영수증이 아니면 전체 분석을 기다리지 않고 바로 안내해요. (앱은 512px 작은 사진을 써서 실험보다 더 빨라요)",
+    ]
+  : [];
+
 const summary = `# 영수증 인식 비교 실험 결과
 
 - 실행 일시: ${new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
@@ -298,8 +334,9 @@ ${lines.join("\n")}
 - 식품 분류: "식단에 쓸 재료인지"를 맞힌 비율
 - 역할 분류: main / side / seasoning / snack / none을 정확히 맞힌 비율 (v1은 해당 없음)
 ${rejectLines.join("\n")}
+${precheckLines.join("\n")}
 `;
 fs.writeFileSync(path.join(ROOT, "experiments", "summary.md"), summary);
 
-console.log("\n" + lines.join("\n") + rejectLines.join("\n"));
+console.log("\n" + lines.join("\n") + rejectLines.join("\n") + precheckLines.join("\n"));
 console.log("\n저장 완료: experiments/results.csv, experiments/summary.md");

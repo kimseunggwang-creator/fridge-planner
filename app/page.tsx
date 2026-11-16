@@ -2,21 +2,36 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReceiptResult } from "@/lib/receipt";
-import { toIngredients, type Ingredient } from "@/lib/ingredients";
+import { ingredientsKey, toIngredients, type Ingredient } from "@/lib/ingredients";
 import { isValidationOk, toAttempt, type Attempt, type PlanApiResponse, type PlanResult } from "@/lib/plan";
+import type { Recipe } from "@/lib/recipe";
 import { DEFAULT_SETTINGS, findAvoidWord, loadSettings, saveSettings, type Settings } from "@/lib/settings";
-import { addReceiptToLedger, loadLedger, removeLedgerEntry, type LedgerEntry } from "@/lib/ledger";
+import { addReceiptToLedger, loadLedger, removeLedgerEntry, LEDGER_STORAGE_KEY, type LedgerEntry } from "@/lib/ledger";
 import { clearSession, loadSession, saveSession } from "@/lib/session";
+import {
+  addPlan,
+  deletePlan,
+  loadPlans,
+  planTitle,
+  PLANS_STORAGE_KEY,
+  requestPersistentStorage,
+  saveRecipeToPlan,
+  toggleCooked,
+  updatePlan,
+  type SavedPlan,
+} from "@/lib/plans";
+import { decodePlan, encodePlan, readShareCode, shareUrl } from "@/lib/share";
 import { errorText, isAbort, postJsonRaw } from "@/lib/client";
 import CaptureStep from "./components/CaptureStep";
 import EditStep from "./components/EditStep";
 import PlanView from "./components/PlanView";
+import SavedPlans from "./components/SavedPlans";
 import LedgerView from "./components/LedgerView";
 import AboutSheet from "./components/AboutSheet";
 import InstallHint from "./components/InstallHint";
 import { useElapsed, waitMessage } from "./components/useElapsed";
 
-type Tab = "plan" | "ledger";
+type Tab = "make" | "saved" | "ledger";
 type Step = "capture" | "edit" | "plan";
 
 const STEP_LABEL: Record<Step, string> = { capture: "① 영수증", edit: "② 재료·기간", plan: "③ 식단표" };
@@ -24,43 +39,111 @@ const STEP_LABEL: Record<Step, string> = { capture: "① 영수증", edit: "② 
 // 1차 생성 + 검증 실패 시 최대 2번 재요청 (요청마다 AI 호출 1번씩 따로 보냄)
 const MAX_ATTEMPTS = 3;
 
+// 공유 링크를 한 번만 처리하기 위한 기록 (개발 모드에서 화면이 두 번 그려져도 중복 저장 방지)
+const handledShareCodes = new Set<string>();
+
 type PlanApiError = { error?: string; rawText?: string; seconds?: number };
+
+function receiptInfo(r: ReceiptResult | null): SavedPlan["receipt"] {
+  return r ? { store: r.store, date: r.date, total: r.total } : null;
+}
 
 export default function Home() {
   const [hydrated, setHydrated] = useState(false);
-  const [tab, setTab] = useState<Tab>("plan");
+  const [tab, setTab] = useState<Tab>("make");
   const [step, setStep] = useState<Step>("capture");
   const [receipt, setReceipt] = useState<ReceiptResult | null>(null);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [planResult, setPlanResult] = useState<PlanResult | null>(null);
+  const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
+  const [plans, setPlans] = useState<SavedPlan[]>([]);
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [planLoading, setPlanLoading] = useState(false);
   const [planAttempt, setPlanAttempt] = useState(1);
   const [planError, setPlanError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [showAbout, setShowAbout] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const planSec = useElapsed(planLoading);
   const loadingText = waitMessage("plan", planSec, planAttempt);
 
-  // 처음 열 때 이 기기에 저장된 작업·설정·가계부 불러오기
+  function showToast(msg: string) {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  }
+
+  // 처음 열 때: 저장된 작업·식단·설정·가계부 불러오기 + 공유 링크 열기
   useEffect(() => {
+    void requestPersistentStorage();
     const s = loadSession();
+    let saved = loadPlans();
     if (s) {
+      // 이전 버전에서 만든 식단은 "내 식단"으로 옮겨서 보존
+      if (s.planResult && !s.currentPlanId) {
+        const r = addPlan({
+          title: planTitle(s.planResult, s.receipt?.store ?? null),
+          result: s.planResult,
+          receipt: receiptInfo(s.receipt),
+        });
+        s.currentPlanId = r.ok ? r.plan.id : null;
+        saved = r.list;
+        saveSession(s);
+      }
       setStep(s.step);
       setReceipt(s.receipt);
       setIngredients(s.ingredients);
       setPlanResult(s.planResult);
+      setCurrentPlanId(s.currentPlanId ?? null);
     }
+    setPlans(saved);
     setSettings(loadSettings());
     setLedger(loadLedger());
     setHydrated(true);
+
+    const code = readShareCode();
+    if (code && !handledShareCodes.has(code)) {
+      handledShareCodes.add(code);
+      void importShared(code);
+    }
+
+    // 다른 탭에서 바뀐 내용 반영
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PLANS_STORAGE_KEY) setPlans(loadPlans());
+      if (e.key === LEDGER_STORAGE_KEY) setLedger(loadLedger());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 작업 내용이 바뀔 때마다 저장 → 새로고침해도 유지
   useEffect(() => {
-    if (hydrated) saveSession({ step, receipt, ingredients, planResult });
-  }, [hydrated, step, receipt, ingredients, planResult]);
+    if (hydrated) saveSession({ step, receipt, ingredients, planResult, currentPlanId });
+  }, [hydrated, step, receipt, ingredients, planResult, currentPlanId]);
+
+  async function importShared(code: string) {
+    const payload = await decodePlan(code);
+    history.replaceState(null, "", location.pathname + location.search);
+    if (!payload) {
+      showToast("링크를 열 수 없어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.");
+      return;
+    }
+    const r = addPlan({
+      title: payload.title,
+      result: payload.result,
+      receipt: payload.receipt,
+      cooked: payload.cooked,
+      importKey: `${code.slice(0, 48)}:${code.length}`,
+    });
+    setPlans(r.list);
+    setTab("saved");
+    setOpenPlanId(r.plan.id);
+    showToast(r.ok ? "링크로 받은 식단을 내 식단에 저장했어요." : "저장 공간이 부족해서 저장하지 못했어요.");
+  }
 
   function changeSettings(s: Settings) {
     setSettings(s);
@@ -68,9 +151,11 @@ export default function Home() {
   }
 
   function handleAnalyzed(r: ReceiptResult) {
+    if (planResult) showToast("이전 식단은 ‘내 식단’에 저장돼 있어요.");
     setReceipt(r);
     setIngredients(toIngredients(r.items));
     setPlanResult(null);
+    setCurrentPlanId(null);
     setPlanError(null);
     setLedger(addReceiptToLedger(r));
     setStep("edit");
@@ -120,8 +205,22 @@ export default function Home() {
       }
 
       if (!last || last.plan.days.length === 0) throw new Error("식단을 만들지 못했어요. 다시 시도해 주세요.");
-      setPlanResult({ plan: last.plan, validation: last.validation, attempts, settings: snapshot, days });
+      const result: PlanResult = {
+        plan: last.plan,
+        validation: last.validation,
+        attempts,
+        settings: snapshot,
+        days,
+        ingredientsKey: ingredientsKey(usable),
+      };
+
+      // 만든 식단은 "내 식단"에 자동 저장 (다시 짜도 이전 식단은 그대로 남음)
+      const saved = addPlan({ title: planTitle(result, receipt?.store ?? null), result, receipt: receiptInfo(receipt) });
+      setPlans(saved.list);
+      setCurrentPlanId(saved.ok ? saved.plan.id : null);
+      setPlanResult(result);
       setStep("plan");
+      showToast(saved.ok ? "내 식단에 저장했어요 ✓" : "저장 공간이 부족해서 내 식단에 저장하지 못했어요. 오래된 식단을 지워 주세요.");
       window.scrollTo({ top: 0 });
     } catch (e) {
       if (!isAbort(e)) setPlanError(errorText(e));
@@ -136,14 +235,65 @@ export default function Home() {
   }
 
   function restart() {
-    if (step === "plan" && !confirm("지금 식단을 지우고 새 영수증을 찍을까요?")) return;
+    if (receipt) {
+      const msg = planResult
+        ? "새 영수증을 찍을까요? 지금 식단은 ‘내 식단’에 저장돼 있어요."
+        : "새 영수증을 찍을까요? 지금 고친 재료 목록은 사라져요.";
+      if (!confirm(msg)) return;
+    }
     cancelPlan();
     setStep("capture");
     setReceipt(null);
     setIngredients([]);
     setPlanResult(null);
+    setCurrentPlanId(null);
     setPlanError(null);
     clearSession();
+  }
+
+  async function share(p: SavedPlan) {
+    try {
+      const url = shareUrl(await encodePlan(p));
+      if (typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: `냉장고 플래너 · ${p.title}`, url });
+          return;
+        } catch (e) {
+          if (isAbort(e)) return; // 사용자가 공유 창을 닫음
+        }
+      }
+      await navigator.clipboard.writeText(url);
+      showToast("링크를 복사했어요. 다른 기기나 홈 화면 앱에서 열면 식단이 저장돼요.");
+    } catch {
+      showToast("링크를 만들지 못했어요. 다시 시도해 주세요.");
+    }
+  }
+
+  function rename(id: string) {
+    const p = plans.find((x) => x.id === id);
+    const name = prompt("식단 이름", p?.title ?? "");
+    if (name && name.trim()) setPlans(updatePlan(id, () => ({ title: name.trim().slice(0, 40) })));
+  }
+
+  function remove(id: string) {
+    if (!confirm("이 식단을 삭제할까요? 되돌릴 수 없어요.")) return;
+    setPlans(deletePlan(id));
+    if (id === currentPlanId) setCurrentPlanId(null);
+    setOpenPlanId(null);
+    showToast("식단을 삭제했어요.");
+  }
+
+  const current = currentPlanId ? plans.find((p) => p.id === currentPlanId) ?? null : null;
+  const opened = openPlanId ? plans.find((p) => p.id === openPlanId) ?? null : null;
+  const canGo: Record<Step, boolean> = { capture: true, edit: Boolean(receipt), plan: Boolean(planResult) };
+
+  function planHandlers(id: string | null) {
+    return {
+      onToggleCooked: id ? (key: string) => setPlans(toggleCooked(id, key)) : undefined,
+      onRecipeLoaded: (key: string, recipe: Recipe) => {
+        if (id) setPlans(saveRecipeToPlan(id, key, recipe));
+      },
+    };
   }
 
   return (
@@ -154,7 +304,7 @@ export default function Home() {
           <p className="text-sm text-gray-500">영수증 한 장으로 식단과 가계부를</p>
         </div>
         <div className="mt-1 flex items-center gap-3 text-sm text-gray-500">
-          {tab === "plan" && step !== "capture" && <button onClick={restart}>새 영수증</button>}
+          {tab === "make" && receipt && <button onClick={restart}>새 영수증</button>}
           <button onClick={() => setShowAbout(true)} aria-label="AI 사용 안내">
             ℹ️
           </button>
@@ -167,20 +317,26 @@ export default function Home() {
         <p className="py-20 text-center text-sm text-gray-400">불러오는 중…</p>
       ) : (
         <>
-          {tab === "plan" && (
+          {tab === "make" && (
             <>
-              <ol className="mb-5 flex gap-1 text-xs">
+              <nav className="mb-5 flex gap-1 text-xs" aria-label="단계">
                 {(Object.keys(STEP_LABEL) as Step[]).map((s) => (
-                  <li
+                  <button
                     key={s}
-                    className={`flex-1 rounded-full py-1 text-center ${
-                      s === step ? "bg-green-600 font-semibold text-white" : "bg-white text-gray-400"
+                    onClick={() => canGo[s] && !planLoading && setStep(s)}
+                    disabled={!canGo[s] || planLoading}
+                    className={`flex-1 rounded-full py-1.5 text-center ${
+                      s === step
+                        ? "bg-green-600 font-semibold text-white"
+                        : canGo[s]
+                          ? "bg-white text-gray-700 underline decoration-dotted"
+                          : "bg-white text-gray-300"
                     }`}
                   >
                     {STEP_LABEL[s]}
-                  </li>
+                  </button>
                 ))}
-              </ol>
+              </nav>
 
               {step === "capture" && <CaptureStep onAnalyzed={handleAnalyzed} />}
 
@@ -196,6 +352,9 @@ export default function Home() {
                   loading={planLoading}
                   loadingText={loadingText}
                   error={planError}
+                  onRetake={restart}
+                  onViewPlan={planResult ? () => setStep("plan") : undefined}
+                  planIngredientsKey={planResult?.ingredientsKey ?? null}
                 />
               )}
 
@@ -203,11 +362,30 @@ export default function Home() {
                 <>
                   <PlanView
                     data={planResult}
+                    title={current?.title}
+                    cooked={current?.cooked ?? []}
+                    recipes={current?.recipes ?? {}}
+                    {...planHandlers(currentPlanId)}
+                    onShare={() =>
+                      share(
+                        current ?? {
+                          id: "current",
+                          createdAt: Date.now(),
+                          title: planTitle(planResult, receipt?.store ?? null),
+                          result: planResult,
+                          receipt: receiptInfo(receipt),
+                          cooked: [],
+                          recipes: {},
+                        }
+                      )
+                    }
                     onBack={() => setStep("edit")}
+                    backLabel="재료·설정 수정"
                     onRegenerate={() => generate(planResult.days)}
                     onCancel={cancelPlan}
                     regenerating={planLoading}
                     loadingText={loadingText}
+                    savedNote={current ? "💾 내 식단에 자동 저장됨 · 다시 짜도 이전 식단은 남아 있어요" : null}
                   />
                   {planError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600">{planError}</p>}
                 </>
@@ -215,26 +393,59 @@ export default function Home() {
             </>
           )}
 
+          {tab === "saved" &&
+            (opened ? (
+              <PlanView
+                data={opened.result}
+                title={opened.title}
+                cooked={opened.cooked}
+                recipes={opened.recipes}
+                {...planHandlers(opened.id)}
+                onShare={() => share(opened)}
+                onRename={() => rename(opened.id)}
+                onDelete={() => remove(opened.id)}
+                onBack={() => setOpenPlanId(null)}
+                backLabel="내 식단 목록"
+              />
+            ) : (
+              <SavedPlans plans={plans} onOpen={setOpenPlanId} />
+            ))}
+
           {tab === "ledger" && <LedgerView entries={ledger} onRemove={(key) => setLedger(removeLedgerEntry(key))} />}
         </>
       )}
 
       {showAbout && <AboutSheet onClose={() => setShowAbout(false)} />}
 
-      <nav className="fixed inset-x-0 bottom-0 border-t bg-white pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto grid max-w-md grid-cols-2 text-sm">
-          <button
-            onClick={() => setTab("plan")}
-            className={`py-3 ${tab === "plan" ? "font-bold text-green-700" : "text-gray-400"}`}
-          >
-            🍽️ 식단
-          </button>
-          <button
-            onClick={() => setTab("ledger")}
-            className={`py-3 ${tab === "ledger" ? "font-bold text-green-700" : "text-gray-400"}`}
-          >
-            📒 가계부
-          </button>
+      {toast && (
+        <div
+          role="status"
+          className="fixed inset-x-0 bottom-20 z-40 mx-auto w-fit max-w-[90%] rounded-full bg-gray-900/90 px-4 py-2 text-center text-sm text-white shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+
+      <nav className="fixed inset-x-0 bottom-0 border-t bg-white pb-[env(safe-area-inset-bottom)]" aria-label="메뉴">
+        <div className="mx-auto grid max-w-md grid-cols-3 text-sm">
+          {(
+            [
+              ["make", "🍽️ 만들기"],
+              ["saved", `📋 내 식단${plans.length ? ` ${plans.length}` : ""}`],
+              ["ledger", "📒 가계부"],
+            ] as [Tab, string][]
+          ).map(([t, label]) => (
+            <button
+              key={t}
+              onClick={() => {
+                setTab(t);
+                if (t === "saved" && tab === "saved") setOpenPlanId(null);
+              }}
+              className={`py-3 ${tab === t ? "font-bold text-green-700" : "text-gray-400"}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </nav>
     </main>

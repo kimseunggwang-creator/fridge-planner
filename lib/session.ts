@@ -9,6 +9,7 @@ export type Session = {
   receipt: ReceiptResult | null;
   ingredients: Ingredient[];
   planResult: PlanResult | null;
+  currentPlanId?: string | null; // "내 식단"에 저장된 같은 식단의 id
 };
 
 const SESSION_KEY = "fridge-planner-session";
@@ -46,7 +47,7 @@ export function clearSession() {
   }
 }
 
-// 레시피 저장 (최근 60개까지)
+// 레시피 저장 (최근 150개까지)
 export function loadRecipe(key: string): Recipe | null {
   try {
     const all = JSON.parse(localStorage.getItem(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
@@ -61,7 +62,7 @@ export function saveRecipe(key: string, recipe: Recipe) {
     const all = JSON.parse(localStorage.getItem(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
     all[key] = recipe;
     const keys = Object.keys(all);
-    for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete all[k];
+    for (const k of keys.slice(0, Math.max(0, keys.length - 150))) delete all[k];
     localStorage.setItem(RECIPE_KEY, JSON.stringify(all));
   } catch {
     // 무시

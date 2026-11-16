@@ -72,3 +72,8 @@ export function computeMaxDays(ings: Ingredient[], people = 1): { max: number; b
   const byQuantity = Math.max(1, Math.ceil(mainServings / (2 * Math.max(1, people))));
   return { max: Math.max(1, Math.min(MAX_DAYS_CAP, byShelf, byQuantity)), byShelf, byQuantity };
 }
+
+// 재료 목록을 비교용 문자열로 (식단을 만든 뒤 재료를 바꿨는지 확인)
+export function ingredientsKey(ings: Ingredient[]): string {
+  return JSON.stringify(ings.map((i) => [i.id, i.name, i.amount, i.unit, i.meal_role, i.storage, i.shelf_life_days]));
+}

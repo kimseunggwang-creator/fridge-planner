@@ -109,4 +109,14 @@ confidence 기준 (하나라도 해당하면 low):
 - 냉동식품은 storage를 freezer로 하고 보관일수도 냉동 기준으로 써.
 - 카드번호, 승인번호, 회원번호, 전화번호 같은 개인정보는 절대 포함하지 마.`;
 
-export const PROMPTS = { v1: V1, v2: V2, v3: V3 };
+// precheck: 앱이 전체 분석과 동시에 실행하는 "영수증인지"만 보는 짧은 프롬프트 (속도 비교용)
+export const PRECHECK = `이 사진이 물건을 사고 받은 영수증(종이 영수증 또는 영수증 화면 캡처)인지 판단해서 JSON으로만 답해줘.
+{"is_receipt": true 또는 false, "confidence": "high 또는 low", "what": "사진에 보이는 것을 2-5단어로"}
+
+규칙:
+- 영수증이 일부만 보이거나 흐리거나 기울어져 있어도 영수증이면 true.
+- 메뉴판, 가격표, 전단지, 일반 문서, 음식·사람·풍경 사진은 영수증이 아니야.
+- 확실하지 않으면 confidence를 low로 해.
+- what에는 개인정보를 쓰지 말고, 사람이 보이면 "사람 사진"이라고만 써.`;
+
+export const PROMPTS = { v1: V1, v2: V2, v3: V3, precheck: PRECHECK };

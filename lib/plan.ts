@@ -64,7 +64,11 @@ export type PlanResult = {
   attempts: Attempt[];
   settings: Settings;
   days: number;
+  ingredientsKey?: string; // 식단을 만들 때 쓴 재료 (재료를 바꿨는지 비교용)
 };
+
+// 식단표 칸 하나를 가리키는 키 (요리 완료·레시피 저장용)
+export const mealKey = (day: number, type: MealType) => `${day}-${type}`;
 
 export const MEAL_LABEL: Record<MealType, string> = { breakfast: "아침", lunch: "점심", dinner: "저녁" };
 

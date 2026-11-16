@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MEAL_LABEL, isValidationOk, mealTypes, type Meal, type PlanResult } from "@/lib/plan";
+import { MEAL_LABEL, isValidationOk, mealKey, mealTypes, type Meal, type PlanResult } from "@/lib/plan";
 import type { Recipe } from "@/lib/recipe";
 import type { Settings } from "@/lib/settings";
 import { errorText, postJson } from "@/lib/client";
@@ -10,14 +10,26 @@ import { useElapsed, waitMessage } from "./useElapsed";
 
 type Props = {
   data: PlanResult;
+  title?: string;
+  cooked: string[];
+  recipes: Record<string, Recipe>;
+  onToggleCooked?: (key: string) => void;
+  onRecipeLoaded?: (key: string, recipe: Recipe) => void;
+  onShare?: () => void;
+  onRename?: () => void;
+  onDelete?: () => void;
   onBack: () => void;
-  onRegenerate: () => void;
-  onCancel: () => void;
-  regenerating: boolean;
-  loadingText: string;
+  backLabel: string;
+  onRegenerate?: () => void;
+  onCancel?: () => void;
+  regenerating?: boolean;
+  loadingText?: string;
+  savedNote?: string | null;
 };
 
-export default function PlanView({ data, onBack, onRegenerate, onCancel, regenerating, loadingText }: Props) {
+export default function PlanView(props: Props) {
+  const { data, title, cooked, recipes, onToggleCooked, onRecipeLoaded, onShare, onRename, onDelete } = props;
+  const { onBack, backLabel, onRegenerate, onCancel, regenerating, loadingText, savedNote } = props;
   const { plan, validation, attempts, settings } = data;
   const types = mealTypes(settings);
   const [selected, setSelected] = useState<{ day: number; meal: Meal } | null>(null);
@@ -29,28 +41,54 @@ export default function PlanView({ data, onBack, onRegenerate, onCancel, regener
   const avgKcal = validation.dailyKcal.length
     ? Math.round(validation.dailyKcal.reduce((a, b) => a + b, 0) / validation.dailyKcal.length)
     : 0;
+  const totalMeals = plan.days.reduce((s, d) => s + d.meals.length, 0);
+  const cookedCount = plan.days.reduce(
+    (s, d) => s + d.meals.filter((m) => cooked.includes(mealKey(d.day, m.meal_type))).length,
+    0
+  );
   const gridStyle = { gridTemplateColumns: `3rem repeat(${types.length}, minmax(0, 1fr))` };
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <button onClick={onBack} className="text-sm text-gray-500">
-          ← 재료·설정 수정
+          ← {backLabel}
         </button>
-        {regenerating ? (
-          <button onClick={onCancel} className="text-sm text-gray-500 underline">
-            취소
-          </button>
-        ) : (
-          <button onClick={onRegenerate} className="text-sm text-green-700">
-            ↻ 다시 짜기
-          </button>
-        )}
+        <div className="flex items-center gap-3 text-sm">
+          {onShare && (
+            <button onClick={onShare} className="text-gray-600">
+              🔗 공유
+            </button>
+          )}
+          {onRegenerate &&
+            (regenerating ? (
+              <button onClick={onCancel} className="text-gray-500 underline">
+                취소
+              </button>
+            ) : (
+              <button onClick={onRegenerate} className="text-green-700">
+                ↻ 다시 짜기
+              </button>
+            ))}
+        </div>
       </div>
       {regenerating && <p className="rounded-xl bg-green-50 p-3 text-center text-sm text-green-800">{loadingText}</p>}
+      {savedNote && <p className="text-xs text-green-700">{savedNote}</p>}
 
       <section>
-        <h2 className="mb-1 font-bold">🍽️ {plan.days.length}일 식단표</h2>
+        <div className="mb-1 flex items-start justify-between gap-2">
+          <h2 className="font-bold">
+            🍽️ {title ?? `${plan.days.length}일 식단표`}
+            {onRename && (
+              <button onClick={onRename} className="ml-1 text-sm text-gray-400" aria-label="이름 바꾸기">
+                ✏️
+              </button>
+            )}
+          </h2>
+          <span className="shrink-0 text-xs text-gray-500">
+            완료 {cookedCount}/{totalMeals}
+          </span>
+        </div>
         <p className="mb-3 text-xs text-gray-500">
           {settings.people}명 · 칸을 누르면 레시피 · 1인 하루 평균 약 {avgKcal.toLocaleString()}kcal
           {settings.targetKcal ? ` (목표 ${settings.targetKcal.toLocaleString()})` : ""}
@@ -79,19 +117,23 @@ export default function PlanView({ data, onBack, onRegenerate, onCancel, regener
                 {types.map((t) => {
                   const meal = d.meals.find((m) => m.meal_type === t);
                   const hit = validation.avoidHits.find((h) => h.day === d.day && h.meal_type === t);
+                  const done = cooked.includes(mealKey(d.day, t));
                   return (
                     <button
                       key={t}
                       disabled={!meal}
                       onClick={() => meal && setSelected({ day: d.day, meal })}
-                      className={`min-h-20 border-l p-2 text-left text-xs active:bg-green-50 ${hit ? "bg-red-50" : ""}`}
+                      className={`min-h-20 border-l p-2 text-left text-xs active:bg-green-50 ${hit ? "bg-red-50" : done ? "bg-green-50/60" : ""}`}
                     >
                       {meal ? (
                         <>
-                          <div className="line-clamp-3 font-semibold leading-snug text-gray-800">{meal.menu}</div>
+                          <div className={`line-clamp-3 font-semibold leading-snug ${done ? "text-gray-400 line-through" : "text-gray-800"}`}>
+                            {done && "✅ "}
+                            {meal.menu}
+                          </div>
                           <div className="mt-1 text-gray-400">{meal.estimated_kcal}kcal</div>
                           {hit && <div className="font-semibold text-red-600">⚠️ {hit.word}</div>}
-                          {meal.missing_ingredients.length > 0 && <div className="text-orange-500">+ 장보기</div>}
+                          {meal.missing_ingredients.length > 0 && !done && <div className="text-orange-500">+ 장보기</div>}
                         </>
                       ) : (
                         <span className="text-gray-300">-</span>
@@ -127,7 +169,9 @@ export default function PlanView({ data, onBack, onRegenerate, onCancel, regener
                 {a.invalidJson ? (
                   <span className="text-orange-600">AI 응답 형식 오류{isLast ? "" : " → 자동 재요청"}</span>
                 ) : issues.length === 0 ? (
-                  <span className="text-green-700">✅ 냉장 재료 모두 사용 · 양 초과 없음{settings.avoid.length ? " · 제외 재료 없음" : ""}</span>
+                  <span className="text-green-700">
+                    ✅ 냉장 재료 모두 사용 · 양 초과 없음{settings.avoid.length ? " · 제외 재료 없음" : ""}
+                  </span>
                 ) : (
                   <span className="text-orange-600">
                     {issues.join(", ")}
@@ -140,14 +184,12 @@ export default function PlanView({ data, onBack, onRegenerate, onCancel, regener
         </ul>
         {!isValidationOk(validation) && (
           <p className="mt-2 rounded-lg bg-orange-50 p-2 text-xs text-orange-700">
-            재요청 후에도 문제가 남았어요. {validation.avoidHits.length > 0 ? "빨간 칸 메뉴는 드시지 말고 " : ""}‘다시 짜기’를 눌러 주세요.
-            남는 냉장 재료는 냉동 보관을 권해요.
+            재요청 후에도 문제가 남았어요. {validation.avoidHits.length > 0 ? "빨간 칸 메뉴는 드시지 말고 " : ""}
+            {onRegenerate ? "‘다시 짜기’를 눌러 주세요. " : ""}남는 냉장 재료는 냉동 보관을 권해요.
           </p>
         )}
         {validation.kcalWarnings.length > 0 && (
-          <p className="mt-2 text-xs text-orange-600">
-            {validation.kcalWarnings.join(", ")}일차는 목표 칼로리와 25% 이상 차이 나요.
-          </p>
+          <p className="mt-2 text-xs text-orange-600">{validation.kcalWarnings.join(", ")}일차는 목표 칼로리와 25% 이상 차이 나요.</p>
         )}
         <p className="mt-2 text-xs text-gray-400">AI가 짠 식단을 앱이 직접 계산해서 확인한 결과예요.</p>
       </section>
@@ -184,10 +226,25 @@ export default function PlanView({ data, onBack, onRegenerate, onCancel, regener
         </section>
       )}
 
+      {onDelete && (
+        <button onClick={onDelete} className="w-full rounded-2xl border border-red-200 py-3 text-sm text-red-600">
+          🗑 이 식단 삭제
+        </button>
+      )}
+
       <p className="text-center text-xs text-gray-400">칼로리·보관일수는 AI 추정치예요. 알레르기가 있다면 재료를 꼭 확인하세요.</p>
 
       {selected && (
-        <RecipeSheet day={selected.day} meal={selected.meal} settings={settings} onClose={() => setSelected(null)} />
+        <RecipeSheet
+          day={selected.day}
+          meal={selected.meal}
+          settings={settings}
+          initial={recipes[mealKey(selected.day, selected.meal.meal_type)] ?? null}
+          cooked={cooked.includes(mealKey(selected.day, selected.meal.meal_type))}
+          onToggleCooked={onToggleCooked ? () => onToggleCooked(mealKey(selected.day, selected.meal.meal_type)) : undefined}
+          onLoaded={(r) => onRecipeLoaded?.(mealKey(selected.day, selected.meal.meal_type), r)}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );
@@ -213,29 +270,41 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-// 레시피는 칸을 눌렀을 때만 AI에게 요청 (식단 생성 속도를 빠르게 하고 비용을 줄이기 위해)
-// 한 번 받은 레시피는 기기에 저장해서 다시 열 때 바로 보여줌
-function RecipeSheet({ day, meal, settings, onClose }: { day: number; meal: Meal; settings: Settings; onClose: () => void }) {
+// 레시피: ① 이 식단에 보관된 레시피 → ② 기기에 저장된 레시피 → ③ 없으면 AI에게 요청
+function RecipeSheet(props: {
+  day: number;
+  meal: Meal;
+  settings: Settings;
+  initial: Recipe | null;
+  cooked: boolean;
+  onToggleCooked?: () => void;
+  onLoaded: (r: Recipe) => void;
+  onClose: () => void;
+}) {
+  const { day, meal, settings, initial, cooked, onToggleCooked, onLoaded, onClose } = props;
   const cacheKey = `${settings.people}|${settings.avoid.join(",")}|${meal.menu}|${meal.ingredients
     .map((g) => `${g.name}${g.amount}`)
     .join(",")}`;
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [recipe, setRecipe] = useState<Recipe | null>(initial);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const sec = useElapsed(loading);
 
   useEffect(() => {
+    if (initial) return;
     const cached = loadRecipe(cacheKey);
     if (cached) {
       setRecipe(cached);
       setLoading(false);
+      onLoaded(cached);
       return;
     }
     let cancelled = false;
     postJson<Recipe>("/api/recipe", { meal, settings })
       .then((r) => {
         saveRecipe(cacheKey, r);
+        onLoaded(r);
         if (!cancelled) setRecipe(r);
       })
       .catch((e) => {
@@ -261,6 +330,8 @@ function RecipeSheet({ day, meal, settings, onClose }: { day: number; meal: Meal
       <div
         className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-10 text-gray-900"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={`${meal.menu} 레시피`}
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-gray-300" />
         <p className="text-xs text-gray-500">
@@ -315,7 +386,15 @@ function RecipeSheet({ day, meal, settings, onClose }: { day: number; meal: Meal
           </>
         )}
 
-        <button onClick={onClose} className="mt-6 w-full rounded-2xl bg-gray-100 py-3 font-semibold">
+        {onToggleCooked && (
+          <button
+            onClick={onToggleCooked}
+            className={`mt-6 w-full rounded-2xl py-3 font-semibold ${cooked ? "bg-gray-100 text-gray-600" : "bg-green-600 text-white"}`}
+          >
+            {cooked ? "요리 완료 취소" : "✅ 요리 완료로 표시"}
+          </button>
+        )}
+        <button onClick={onClose} className="mt-3 w-full rounded-2xl bg-gray-100 py-3 font-semibold">
           닫기
         </button>
       </div>

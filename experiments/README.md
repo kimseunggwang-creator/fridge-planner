@@ -20,12 +20,13 @@ node --env-file=.env.local scripts/experiment.mjs --thinking=low,high
 ```
 - 프롬프트 v1·v2·v3 비교는 기본으로 들어가요.
 - 같은 조건 반복(결과가 매번 다른지 확인): `--repeat=3`
+- 빠른 판별(앱이 전체 분석과 동시에 돌리는 "영수증인지" 확인)의 정답률·속도: `--prompts=v3,precheck`
 - 다른 Gemini 모델: 먼저 `node --env-file=.env.local scripts/list-models.mjs`로 이름 확인 → `--models=gemini-4-hydrogen,다른모델이름`
 - Claude와 비교: console.anthropic.com에서 키 발급(크레딧 결제 필요) → `.env.local`에 `ANTHROPIC_API_KEY=키` 추가 → `--models=gemini-4-hydrogen,claude-haiku-5-5 --prompts=v3`
 - 무료 등급의 분당 요청 제한 때문에 요청 사이에 7초씩 쉬어요. 사진 4장 × 프롬프트 3개 × thinking 2개면 약 5-10분.
 
 ### 지표
-가격 정확도, 합계 일치, 매장명 정확(안 보이면 추측하지 않음), 개인정보 미노출, 식품 분류, 역할 분류, 거절 성공률, 평균 시간, 평균 토큰
+가격 정확도, 합계 일치, 매장명 정확(안 보이면 추측하지 않음), 개인정보 미노출, 식품 분류, 역할 분류, 거절 성공률, 빠른 판별 정답률, 평균 시간, 평균 토큰
 
 ---
 

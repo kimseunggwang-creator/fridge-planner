@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { ReceiptResult } from "@/lib/receipt";
-import { computeMaxDays, type Ingredient } from "@/lib/ingredients";
+import { computeMaxDays, ingredientsKey, type Ingredient } from "@/lib/ingredients";
 import { findAvoidWord, type Settings } from "@/lib/settings";
 import { fridgeToIngredients, type FridgeItem } from "@/lib/fridge";
 import { errorText, isAbort, postForm, resizeImage } from "@/lib/client";
@@ -23,11 +23,15 @@ type Props = {
   loading: boolean;
   loadingText: string;
   error: string | null;
+  onRetake: () => void;
+  onViewPlan?: () => void; // 이미 만든 식단이 있으면 바로 보기
+  planIngredientsKey?: string | null; // 그 식단을 만들 때 쓴 재료
 };
 
 export default function EditStep(props: Props) {
   const { receipt, ingredients, onChange, onGenerate, onCancel, settings, onSettingsChange, loading, loadingText, error } =
     props;
+  const { onRetake, onViewPlan, planIngredientsKey } = props;
 
   // 알레르기·못 먹는 재료는 식단에서 자동 제외
   const usable = useMemo(
@@ -98,11 +102,25 @@ export default function EditStep(props: Props) {
   }
 
   const others = receipt.items.filter((it) => it.meal_role === "snack" || it.meal_role === "none");
+  // 식단을 만든 뒤 재료를 바꿨는지 (바꿨으면 다시 만들어야 반영됨)
+  const planIsStale = Boolean(onViewPlan && planIngredientsKey && planIngredientsKey !== ingredientsKey(usable));
   const lowCount = ingredients.filter((i) => i.confidence === "low").length;
   const hasBlankName = ingredients.some((i) => !i.name.trim());
 
   return (
     <div className="space-y-5">
+      {onViewPlan && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-green-50 p-3 text-sm">
+          <span className="text-green-900">
+            📋 이 재료로 만든 식단이 있어요
+            {planIsStale && <span className="block text-xs text-orange-600">재료를 바꿨어요. 다시 만들어야 반영돼요.</span>}
+          </span>
+          <button onClick={onViewPlan} className="shrink-0 rounded-xl bg-green-600 px-3 py-2 font-semibold text-white">
+            식단표 보기
+          </button>
+        </div>
+      )}
+
       <div className="rounded-2xl bg-white p-4 text-sm shadow-sm">
         <div className="flex justify-between text-gray-500">
           <span>{receipt.date ?? "날짜 알 수 없음"}</span>
@@ -114,7 +132,12 @@ export default function EditStep(props: Props) {
             ⚠️ 품목 합계({receipt.check.items_sum.toLocaleString()}원)가 영수증 합계와 달라요. AI가 잘못 읽은 품목이 있을 수 있어요.
           </p>
         )}
-        <p className="mt-2 text-xs text-gray-400">가계부에 자동으로 저장됐어요.</p>
+        <div className="mt-2 flex items-center justify-between text-xs text-gray-400">
+          <span>{receipt.fromCache ? "⚡ 같은 사진이라 저장된 분석 결과를 바로 불러왔어요." : "가계부에 자동으로 저장됐어요."}</span>
+          <button onClick={onRetake} className="shrink-0 text-gray-500 underline">
+            다시 찍기
+          </button>
+        </div>
       </div>
 
       <section>
