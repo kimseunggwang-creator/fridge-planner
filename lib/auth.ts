@@ -1,13 +1,13 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
-// 로그인 (서버 전용)
-// 회원가입 없이, 서버 환경변수에 등록한 계정으로만 로그인할 수 있음
-//   APP_USER_1=아이디|비밀번호|이름
-//   APP_USER_2=아이디|비밀번호|이름   (최대 20개)
-// 계정 정보는 .env.local(깃허브에 안 올라감)과 Vercel 환경변수에만 둔다.
+// 로그인 (서버 전용). 두 종류의 계정을 지원
+// ① 관리자가 환경변수에 등록한 계정 (테스트·시연용, 회원가입 필요 없음)
+//    APP_USER_1=아이디|비밀번호|이름   (최대 20개, .env.local과 Vercel 환경변수에만 둠)
+// ② 회원가입한 계정 (Supabase에 저장, lib/supabase.ts)
+// 두 경우 모두 로그인에 성공하면 이 앱이 서명한 쿠키로 로그인 상태를 유지함
 
-export type AppUser = { uid: string; id: string; name: string };
+export type AppUser = { uid: string; id: string; name: string; provider: "env" | "supabase"; sid?: string };
 type Account = AppUser & { password: string };
 
 const COOKIE = "fp_session";
@@ -38,6 +38,7 @@ export function loadAccounts(): Account[] {
       uid: sha256(`uid:${nid}`).toString("hex").slice(0, 12), // 기기 저장소를 사용자별로 나누는 데 쓰는 id
       id: nid,
       name: name || nid.split("@")[0],
+      provider: "env",
       password,
     });
   }
@@ -71,11 +72,32 @@ export function checkLogin(id: string, password: string): AppUser | null {
     const ok = safeEqual(a.id, nid) && safeEqual(a.password, pw);
     if (ok && !found) found = a;
   }
-  return found ? { uid: found.uid, id: found.id, name: found.name } : null;
+  return found ? { uid: found.uid, id: found.id, name: found.name, provider: "env" } : null;
 }
 
+// 환경변수 계정 아이디와 같은 이메일인지 (같은 이메일로 회원가입하지 못하게)
+export function isEnvAccount(id: string): boolean {
+  const nid = normalizeId(id);
+  return loadAccounts().some((a) => a.id === nid);
+}
+
+// 회원가입한 사용자 → 앱 사용자 (uid는 Supabase id에서 만듦)
+export function fromSupabase(u: { id: string; email: string; name: string }): AppUser {
+  return {
+    uid: "s" + sha256(`supa:${u.id}`).toString("hex").slice(0, 11),
+    id: u.email.toLowerCase(),
+    name: u.name,
+    provider: "supabase",
+    sid: u.id,
+  };
+}
+
+type Payload = { u: string; e: number; k?: "s"; i?: string; n?: string; m?: string };
+
 export function createSessionToken(user: AppUser, now = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ u: user.uid, e: now + SESSION_DAYS * 86400000 })).toString("base64url");
+  const p: Payload = { u: user.uid, e: now + SESSION_DAYS * 86400000 };
+  if (user.provider === "supabase") Object.assign(p, { k: "s", i: user.sid, n: user.name, m: user.id });
+  const payload = Buffer.from(JSON.stringify(p)).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
 
@@ -84,11 +106,16 @@ export function readSessionToken(token: string | null | undefined, now = Date.no
   const [payload, sig] = token.split(".");
   if (!payload || !sig || !safeEqual(sign(payload), sig)) return null;
   try {
-    const { u, e } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; e?: number };
-    if (!u || !e || e < now) return null;
+    const p = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Partial<Payload>;
+    if (!p.u || !p.e || p.e < now) return null;
+    if (p.k === "s") {
+      // 회원가입 계정: 서명이 맞으면 유효 (회원 서버 설정을 지우면 모두 로그아웃)
+      if (!process.env.SUPABASE_URL || !p.i || !p.m) return null;
+      return { uid: p.u, id: p.m, name: p.n ?? p.m.split("@")[0], provider: "supabase", sid: p.i };
+    }
     // 환경변수에서 지운 계정은 바로 로그아웃 처리
-    const a = loadAccounts().find((x) => x.uid === u);
-    return a ? { uid: a.uid, id: a.id, name: a.name } : null;
+    const a = loadAccounts().find((x) => x.uid === p.u);
+    return a ? { uid: a.uid, id: a.id, name: a.name, provider: "env" } : null;
   } catch {
     return null;
   }
@@ -124,6 +151,21 @@ export function sessionCookie(req: Request, token: string | null): string {
   ];
   if (isHttps(req)) parts.push("Secure");
   return parts.join("; ");
+}
+
+// 브라우저에 보내는 사용자 정보 (내부 id는 빼고)
+export function publicUser(u: AppUser) {
+  return { uid: u.uid, id: u.id, name: u.name, provider: u.provider };
+}
+
+// 로그인 성공 응답 + 쿠키
+export function loginResponse(req: Request, user: AppUser, extra: Record<string, unknown> = {}): NextResponse {
+  clearLoginFails(req);
+  console.log(`[AUTH] 로그인: ${user.name} (${user.provider === "env" ? "등록 계정" : "회원"})`);
+  const res = NextResponse.json({ user: publicUser(user), ...extra });
+  res.headers.set("Set-Cookie", sessionCookie(req, createSessionToken(user)));
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }
 
 // AI를 쓰는 API 앞에서 호출: 로그인 안 했으면 401

@@ -22,7 +22,8 @@ import {
 } from "@/lib/plans";
 import { decodePlan, encodePlan, readShareCode, shareUrl } from "@/lib/share";
 import { AUTH_EXPIRED_EVENT, errorText, isAbort, postJsonRaw } from "@/lib/client";
-import { fetchMe, logout, type User } from "@/lib/account";
+import { deleteAccount, fetchMe, logout, type User } from "@/lib/account";
+import type { Checks } from "./components/ConsentChecks";
 import { clearUserData, migrateLegacyData, setStorageUser, storageKey } from "@/lib/storage";
 import {
   addReport,
@@ -76,6 +77,8 @@ export default function Home() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [accountsConfigured, setAccountsConfigured] = useState(true);
+  const [signupEnabled, setSignupEnabled] = useState(false);
+  const [deleteEnabled, setDeleteEnabled] = useState(false);
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
   const [consent, setConsent] = useState<Consent | null>(null);
 
@@ -174,10 +177,12 @@ export default function Home() {
     setReports(loadReports());
   }
 
-  function enterUser(u: User) {
+  // signupConsent: 회원가입 화면에서 받은 동의 → 이 계정의 동의 기록으로 저장
+  function enterUser(u: User, signupConsent?: Checks) {
     resetState();
     setStorageUser(u.uid);
     const moved = migrateLegacyData(u.uid);
+    if (signupConsent?.age14 && signupConsent.required && signupConsent.overseas) saveConsent(newConsent(signupConsent.health));
     const c = loadConsent();
     setUser(u);
     setConsent(c);
@@ -206,9 +211,11 @@ export default function Home() {
   useEffect(() => {
     let cancelled = false;
     fetchMe()
-      .then(({ user: u, accountsConfigured: configured }) => {
+      .then(({ user: u, accountsConfigured: configured, signupEnabled: se, deleteEnabled: de }) => {
         if (cancelled) return;
         setAccountsConfigured(configured);
+        setSignupEnabled(se);
+        setDeleteEnabled(de);
         if (u) enterUser(u);
         else setPhase("login");
       })
@@ -314,6 +321,19 @@ export default function Home() {
     hydrate(consent);
     setTab("my");
     showToast("이 기기의 내 기록을 모두 지웠어요.");
+  }
+
+  async function removeAccount() {
+    if (!user) return;
+    if (!confirm("정말 탈퇴할까요?\n계정(이메일·이름·비밀번호)이 바로 삭제되고, 이 기기에 있는 내 식단·가계부도 지워져요. 되돌릴 수 없어요.")) return;
+    try {
+      await deleteAccount();
+    } catch (e) {
+      showToast(errorText(e));
+      return;
+    }
+    clearUserData(user.uid);
+    void doLogout("탈퇴가 완료됐어요. 계정과 이 기기의 기록을 모두 지웠어요.");
   }
 
   function withdraw() {
@@ -541,7 +561,12 @@ export default function Home() {
   if (phase === "login" || !user) {
     return (
       <>
-        <LoginScreen onLogin={enterUser} notice={loginNotice} accountsConfigured={accountsConfigured} />
+        <LoginScreen
+          onLogin={enterUser}
+          notice={loginNotice}
+          accountsConfigured={accountsConfigured}
+          signupEnabled={signupEnabled}
+        />
         {toastView}
       </>
     );
@@ -682,6 +707,8 @@ export default function Home() {
             onShowAbout={() => setShowAbout(true)}
             onClearData={clearData}
             onWithdraw={withdraw}
+            onDeleteAccount={user.provider === "supabase" ? removeAccount : undefined}
+            deleteEnabled={deleteEnabled}
             onLogout={() => {
               if (confirm("로그아웃할까요? 기록은 이 기기에 그대로 남아요.")) void doLogout();
             }}

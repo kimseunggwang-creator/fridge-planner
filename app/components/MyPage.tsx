@@ -15,6 +15,8 @@ type Props = {
   onClearData: () => void;
   onWithdraw: () => void;
   onLogout: () => void;
+  onDeleteAccount?: () => void; // 회원가입한 계정만
+  deleteEnabled: boolean;
 };
 
 function date(ms: number | null) {
@@ -32,6 +34,7 @@ export default function MyPage(p: Props) {
         <div className="min-w-0">
           <p className="text-lg font-bold">{p.user.name}</p>
           <p className="truncate text-sm text-gray-500">{p.user.id}</p>
+          <p className="mt-0.5 text-xs text-gray-400">{p.user.provider === "supabase" ? "회원" : "등록 계정 (테스트·시연용)"}</p>
         </div>
       </section>
 
@@ -65,6 +68,12 @@ export default function MyPage(p: Props) {
       <Group title="기록">
         <RowButton label="이 기기의 내 기록 모두 삭제" onClick={p.onClearData} danger />
         <RowButton label="동의 철회 후 로그아웃" onClick={p.onWithdraw} danger />
+        {p.onDeleteAccount &&
+          (p.deleteEnabled ? (
+            <RowButton label="회원 탈퇴" onClick={p.onDeleteAccount} danger />
+          ) : (
+            <Row label="회원 탈퇴" value="서버 설정 필요 (관리자)" />
+          ))}
       </Group>
 
       <button onClick={p.onLogout} className="w-full rounded-2xl bg-white py-4 font-semibold text-gray-700 shadow-sm">

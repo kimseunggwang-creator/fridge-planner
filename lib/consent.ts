@@ -2,7 +2,7 @@ import { sget, sremove, sset } from "./storage";
 
 // 개인정보 수집·이용 동의 기록 (사용자별로 이 기기에 저장)
 // 동의 내용(항목·목적 등)이 바뀌면 CONSENT_VERSION을 올려서 다시 동의를 받음
-export const CONSENT_VERSION = "2026-11-29";
+export const CONSENT_VERSION = "2026-11-29.2"; // 회원가입(Supabase·메일 발송 위탁) 추가
 
 export type Consent = {
   version: string;
