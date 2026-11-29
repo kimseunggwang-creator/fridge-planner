@@ -11,7 +11,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#16a34a",
+  viewportFit: "cover", // 아이폰 노치·홈 바 영역까지 화면을 채움 (safe-area로 여백 처리)
+  themeColor: "#f9fafb",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

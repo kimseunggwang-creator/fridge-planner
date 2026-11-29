@@ -14,11 +14,14 @@ import {
 import { findAvoidWord, sanitizeSettings } from "@/lib/settings";
 import { streamJson } from "@/lib/stream";
 import { rateLimit } from "@/lib/ratelimit";
+import { requireUser } from "@/lib/auth";
 
 // 요청 1번 = AI 호출 1번.
 // 검증에서 문제가 나오면 서버가 feedback(문제 설명)을 돌려주고,
 // 앱(브라우저)이 previous(직전 AI 답 + feedback)를 담아 다시 요청한다.
 export async function POST(req: Request) {
+  const user = requireUser(req);
+  if (user instanceof Response) return user;
   const limited = rateLimit(req);
   if (limited) return limited;
 
@@ -42,7 +45,17 @@ export async function POST(req: Request) {
     (i) => i && typeof i.name === "string" && !findAvoidWord(i.name, settings.avoid)
   );
   if (ingredients.length === 0) {
-    return NextResponse.json({ error: "식단에 쓸 재료가 없어요." }, { status: 400 });
+    return NextResponse.json(
+      { error: "식단에 쓸 재료가 없어요. 재료를 추가해 주세요.", code: "PLAN_IMPOSSIBLE" },
+      { status: 422 }
+    );
+  }
+  // 양념만 있으면 AI를 부르지 않고 바로 안내 (사용량 절약)
+  if (ingredients.every((i) => i.meal_role === "seasoning")) {
+    return NextResponse.json(
+      { error: "양념만 있어서 요리를 만들 수 없어요. 주재료를 추가해 주세요.", code: "PLAN_IMPOSSIBLE" },
+      { status: 422 }
+    );
   }
   if (!(days >= 1 && days <= MAX_DAYS_CAP)) {
     return NextResponse.json({ error: `기간은 1-${MAX_DAYS_CAP}일 사이로 골라 주세요.` }, { status: 400 });
@@ -63,14 +76,34 @@ export async function POST(req: Request) {
     );
   }
 
-  return streamJson(async () => {
-    const ai = await generate({ label: "plan", contents, model: ov.model, thinking: ov.thinking });
+  return streamJson(async (emit) => {
+    const ai = await generate({
+      label: "plan",
+      contents,
+      model: ov.model,
+      thinking: ov.thinking,
+      onWait: (seconds) => emit({ stage: "waiting", seconds }),
+    });
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(ai.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, ""));
     } catch {
       return { status: 422, body: { error: "INVALID_JSON", rawText: ai.text, seconds: ai.seconds } };
+    }
+
+    // AI가 "이 재료로는 식사를 만들 수 없다"고 판단한 경우
+    const imp = parsed as { impossible?: unknown; reason?: unknown } | null;
+    if (imp && imp.impossible === true) {
+      const reason = typeof imp.reason === "string" && imp.reason.trim() ? imp.reason.trim().slice(0, 120) : null;
+      return {
+        status: 422,
+        body: {
+          error: reason ?? "이 재료로는 식사를 만들기 어려워요. 주재료를 추가해 주세요.",
+          code: "PLAN_IMPOSSIBLE",
+          seconds: ai.seconds,
+        },
+      };
     }
 
     const plan = normalizePlan(parsed, settings, days);

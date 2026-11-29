@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { generate, parseJson, type GenerateResult } from "@/lib/gemini";
+import { CHECK_MODEL, MODEL, generate, isQuotaLimited, parseJson, type GenerateResult } from "@/lib/gemini";
 import { RECEIPT_CHECK_PROMPT, RECEIPT_PROMPT, type ReceiptItem } from "@/lib/receipt";
 import { streamJson } from "@/lib/stream";
 import { rateLimit } from "@/lib/ratelimit";
+import { requireUser } from "@/lib/auth";
 
 const ROLES = ["main", "side", "seasoning", "snack", "none"];
 // 빠른 판별이 이 시간 안에 안 끝나면 기다리지 않고 전체 분석 결과로 판단
@@ -15,13 +16,17 @@ function notReceiptMessage(what: string | null) {
 }
 
 // 작은 사진으로 "영수증인지"만 빠르게 확인. 실패하거나 늦으면 "모름"으로 처리 (전체 분석이 대신 판단)
+// 꼭 필요한 요청이 아니라서 재시도·대기를 하지 않음 (무료 한도 절약)
 async function quickCheck(mimeType: string, data: string): Promise<Verdict> {
   const unknown: Verdict = { isReceipt: null, confident: false, what: null };
   try {
     const res = await Promise.race([
       generate({
         label: "receipt-check",
+        model: CHECK_MODEL,
         thinking: "low",
+        retries: 0,
+        maxWaitSec: 0,
         contents: [{ role: "user", parts: [{ inlineData: { mimeType, data } }, { text: RECEIPT_CHECK_PROMPT }] }],
       }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), CHECK_TIMEOUT_MS)),
@@ -45,6 +50,8 @@ async function readImage(form: FormData, key: string) {
 }
 
 export async function POST(req: Request) {
+  const user = requireUser(req);
+  if (user instanceof Response) return user;
   const limited = rateLimit(req);
   if (limited) return limited;
 
@@ -69,6 +76,7 @@ export async function POST(req: Request) {
     // 전체 분석과 빠른 판별을 동시에 시작
     const full = generate({
       label: "receipt",
+      onWait: (seconds) => emit({ stage: "waiting", seconds }),
       // inlineData에는 mimeType·data만 넣어야 함 (다른 필드가 섞이면 API가 거부할 수 있음)
       contents: [
         { role: "user", parts: [{ inlineData: { mimeType: image.mimeType, data: image.data } }, { text: RECEIPT_PROMPT }] },
@@ -77,7 +85,9 @@ export async function POST(req: Request) {
     full.catch(() => {}); // 빠른 판별로 먼저 끝내는 경우에도 오류가 새지 않게
 
     let ai: GenerateResult | null = null;
-    if (!force && thumb) {
+    // 한도에 걸린 상태면 빠른 판별은 건너뜀 (남은 무료 한도를 본 분석에 쓰도록)
+    const skipCheck = isQuotaLimited(CHECK_MODEL) || (CHECK_MODEL === MODEL && isQuotaLimited(MODEL));
+    if (!force && thumb && !skipCheck) {
       const first = await Promise.race([
         quickCheck(thumb.mimeType, thumb.data).then((v) => ({ kind: "check" as const, v })),
         full.then(

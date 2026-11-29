@@ -5,7 +5,14 @@ import type { Settings } from "@/lib/settings";
 
 const QUICK_AVOID = ["우유", "계란", "땅콩", "새우", "꽃게", "밀가루", "대두", "견과", "돼지고기", "오이"];
 
-export default function SettingsCard({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+type Props = {
+  settings: Settings;
+  onChange: (s: Settings) => void;
+  allergyAllowed: boolean; // [선택] 건강정보 동의를 했을 때만 알레르기 입력 가능
+  onEnableAllergy: () => void;
+};
+
+export default function SettingsCard({ settings, onChange, allergyAllowed, onEnableAllergy }: Props) {
   const [open, setOpen] = useState(false);
   const [word, setWord] = useState("");
 
@@ -87,6 +94,17 @@ export default function SettingsCard({ settings, onChange }: { settings: Setting
             </span>
           </label>
 
+          {!allergyAllowed ? (
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p>알레르기·못 먹는 재료 🔒</p>
+              <p className="mt-1 text-xs text-gray-500">
+                알레르기는 건강정보라서 [선택] 동의를 해야 저장하고 식단에서 뺄 수 있어요. 동의하지 않아도 다른 기능은 그대로 쓸 수 있어요.
+              </p>
+              <button onClick={onEnableAllergy} className="mt-2 rounded-lg bg-gray-800 px-3 py-1.5 text-xs text-white">
+                동의하고 사용하기
+              </button>
+            </div>
+          ) : (
           <div>
             <p>알레르기·못 먹는 재료</p>
             <div className="mt-2 flex gap-2">
@@ -127,6 +145,7 @@ export default function SettingsCard({ settings, onChange }: { settings: Setting
               AI에게 제외를 요청하고, 결과에 들어갔는지 앱이 다시 검사해요. 가공식품 속 성분은 포장지를 꼭 확인하세요.
             </p>
           </div>
+          )}
         </div>
       )}
     </section>

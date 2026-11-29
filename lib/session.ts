@@ -2,6 +2,7 @@ import type { ReceiptResult } from "./receipt";
 import type { Ingredient } from "./ingredients";
 import type { PlanResult } from "./plan";
 import type { Recipe } from "./recipe";
+import { sget, sremove, sset } from "./storage";
 
 // 새로고침하거나 앱을 다시 열어도 작업이 이어지도록 이 기기에 저장
 export type Session = {
@@ -17,7 +18,7 @@ const RECIPE_KEY = "fridge-planner-recipes";
 
 export function loadSession(): Session | null {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = sget(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
     if (!s || !["capture", "edit", "plan"].includes(s.step)) return null;
@@ -33,24 +34,20 @@ export function loadSession(): Session | null {
 
 export function saveSession(s: Session) {
   try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    sset(SESSION_KEY, JSON.stringify(s));
   } catch {
     // 저장 공간 부족 등은 무시
   }
 }
 
 export function clearSession() {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // 무시
-  }
+  sremove(SESSION_KEY);
 }
 
 // 레시피 저장 (최근 150개까지)
 export function loadRecipe(key: string): Recipe | null {
   try {
-    const all = JSON.parse(localStorage.getItem(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
+    const all = JSON.parse(sget(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
     return all[key] ?? null;
   } catch {
     return null;
@@ -59,11 +56,11 @@ export function loadRecipe(key: string): Recipe | null {
 
 export function saveRecipe(key: string, recipe: Recipe) {
   try {
-    const all = JSON.parse(localStorage.getItem(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
+    const all = JSON.parse(sget(RECIPE_KEY) ?? "{}") as Record<string, Recipe>;
     all[key] = recipe;
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 150))) delete all[k];
-    localStorage.setItem(RECIPE_KEY, JSON.stringify(all));
+    sset(RECIPE_KEY, JSON.stringify(all));
   } catch {
     // 무시
   }

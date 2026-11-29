@@ -8,8 +8,13 @@ export type Emit = (progress: Record<string, unknown>) => void;
 
 function errorResult(e: unknown): StreamResult {
   // AiError(lib/gemini.ts)는 사용자용 메시지와 상태 코드를 가지고 있음
-  const err = e as { userMessage?: string; status?: number; name?: string };
-  if (err?.userMessage) return { status: err.status ?? 500, body: { error: err.userMessage } };
+  const err = e as { userMessage?: string; status?: number; name?: string; code?: string; retryAfter?: number; resetAt?: number };
+  if (err?.userMessage) {
+    return {
+      status: err.status ?? 500,
+      body: { error: err.userMessage, code: err.code, retryAfter: err.retryAfter, resetAt: err.resetAt },
+    };
+  }
   if (err?.name === "SyntaxError") {
     return { status: 502, body: { error: "AI 응답 형식이 올바르지 않아요. 다시 시도해 주세요." } };
   }

@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 
-type Info = { model: string; thinking: string; receiptPrompt: string; planPrompt: string; keyConfigured: boolean };
+type Info = {
+  model: string;
+  checkModel?: string;
+  thinking: string;
+  receiptPrompt: string;
+  planPrompt: string;
+  keyConfigured: boolean;
+};
 
 // AI 사용 안내: 무엇을 AI가 하고, 무엇을 앱이 검증하며, 어떤 한계가 있는지 투명하게 보여줌
 export default function AboutSheet({ onClose }: { onClose: () => void }) {
@@ -55,21 +62,32 @@ export default function AboutSheet({ onClose }: { onClose: () => void }) {
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
           <li>사진은 분석에만 쓰이고 서버에 저장되지 않아요.</li>
           <li>AI에게 카드번호·승인번호·전화번호를 결과에 쓰지 말라고 지시해요.</li>
-          <li>가계부·설정·식단은 이 기기 브라우저에만 저장돼요. 공유 링크도 식단 내용이 링크 안에만 들어 있고 서버로 보내지지 않아요.</li>
-          <li>무료 AI 등급은 입력 내용이 서비스 개선에 쓰일 수 있어요. 개인정보는 가리고 찍어 주세요.</li>
+          <li>가계부·설정·식단은 이 기기 브라우저에 계정별로 나눠 저장돼요. 공유 링크도 식단 내용이 링크 안에만 들어 있고 서버로 보내지지 않아요.</li>
+          <li>유료 AI API를 써서, 입력한 사진·내용이 Google의 AI 학습에 쓰이지 않아요.</li>
+          <li>자세한 내용은 ‘내 정보 → 개인정보 처리방침’에서 볼 수 있어요.</li>
         </ul>
 
         <h3 className="mt-4 font-semibold">💾 저장</h3>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
           <li>만든 식단은 ‘내 식단’에 자동 저장돼요 (최근 20개). 다시 짜거나 새 영수증을 찍어도 이전 식단은 남아요.</li>
+          <li>같은 폰에서 다른 계정으로 로그인하면 기록이 따로 보여요.</li>
           <li>사파리와 홈 화면 앱, 폰과 노트북은 저장 공간이 따로예요. 다른 곳에서 보려면 식단의 🔗 공유 링크로 여세요.</li>
           <li>같은 사진은 다시 분석하지 않고 저장된 결과를 바로 보여줘요.</li>
+        </ul>
+
+        <h3 className="mt-4 font-semibold">⏳ 사용량 한도</h3>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
+          <li>AI는 1분·하루에 보낼 수 있는 요청 수가 정해져 있어요.</li>
+          <li>로그인한 사람만 AI를 쓸 수 있어서, 다른 사람이 API 사용량을 쓰지 못해요.</li>
+          <li>분당 한도에 걸리면 잠깐 기다렸다가 자동으로 다시 시도하고, 하루 한도에 걸리면 다시 쓸 수 있는 시각을 알려줘요.</li>
         </ul>
 
         <h3 className="mt-4 font-semibold">⚙️ 사용 중인 AI</h3>
         {info ? (
           <p className="mt-1 text-gray-700">
-            모델 {info.model} · 생각 수준 {info.thinking} · 영수증 프롬프트 {info.receiptPrompt} · 식단 프롬프트 {info.planPrompt}
+            모델 {info.model}
+            {info.checkModel && info.checkModel !== info.model ? ` (빠른 판별: ${info.checkModel})` : ""} · 생각 수준 {info.thinking} ·
+            영수증 프롬프트 {info.receiptPrompt} · 식단 프롬프트 {info.planPrompt}
             {!info.keyConfigured && <span className="block text-red-600">서버에 API 키가 설정되지 않았어요.</span>}
           </p>
         ) : (

@@ -42,6 +42,7 @@ export type Attempt = {
   attempt: number;
   seconds: number;
   invalidJson?: boolean;
+  error?: string; // 재요청이 실패해서(예: 사용량 한도) 앞선 결과를 보여주는 경우
   problems: { name: string; problem: "leftover" | "overuse"; used: number; total: number; unit: string }[];
   avoidHits: AvoidHit[];
   missingMeals: number;
@@ -145,6 +146,7 @@ ${JSON.stringify(data)}`;
 - 집에 기본으로 있다고 가정하는 재료: 물, 소금, 후추, 설탕, 식용유, 간장, 밥(쌀). 이 재료는 id를 null로 써.
 - 그 외에 필요한 재료는 missing_ingredients에 적어. (예: "식빵 2장")
 - 맛의 조합이 자연스러운 메뉴로 구성하고, 같은 메뉴가 연달아 반복되지 않게 해.
+- 단, missing_ingredients로 보충해도 [재료 데이터]가 중심이 되는 식사를 한 끼도 만들 수 없을 때만(예: 음료·양념뿐) 식단 대신 {"impossible":true,"reason":"이유를 한국어 한 문장으로"} 만 답해. 재료가 조금이라도 끼니에 쓸 만하면 식단을 짜.
 ${extra.join("\n")}
 
 출력 형식 (공백 없이 짧게 써도 돼):

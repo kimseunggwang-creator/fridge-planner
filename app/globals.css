@@ -14,3 +14,91 @@ input,
 select {
   font-size: 16px;
 }
+
+/* ── 앱처럼 보이게 ───────────────────────── */
+html,
+body {
+  overscroll-behavior-y: none; /* 화면 끝에서 고무줄처럼 튀는 효과 줄이기 */
+}
+
+button,
+nav {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 누를 때 살짝 작아지는 반응 */
+button:not(:disabled) {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+.tab-btn:active {
+  transform: scale(0.92);
+}
+
+textarea {
+  font-size: 16px;
+}
+
+/* 화면 전환·시트·알림 애니메이션 */
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pulse-soft {
+  50% {
+    transform: scale(0.94);
+    opacity: 0.8;
+  }
+}
+.screen-enter {
+  animation: screen-in 0.22s ease-out;
+}
+.sheet-enter,
+[role="dialog"] {
+  animation: sheet-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.toast-enter {
+  animation: toast-in 0.2s ease-out;
+}
+.splash-pulse {
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter,
+  .sheet-enter,
+  [role="dialog"],
+  .toast-enter,
+  .splash-pulse {
+    animation: none;
+  }
+}

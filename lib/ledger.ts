@@ -1,4 +1,5 @@
 import type { ReceiptResult } from "./receipt";
+import { sget, sset } from "./storage";
 
 // 가계부 기록 (이 기기 브라우저에만 저장됨, 서버로 보내지 않음)
 export type LedgerEntry = {
@@ -14,7 +15,7 @@ const STORAGE_KEY = "fridge-planner-ledger";
 
 export function loadLedger(): LedgerEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = sget(STORAGE_KEY);
     const list = raw ? (JSON.parse(raw) as LedgerEntry[]) : [];
     return Array.isArray(list) ? list : [];
   } catch {
@@ -24,7 +25,7 @@ export function loadLedger(): LedgerEntry[] {
 
 function saveLedger(list: LedgerEntry[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    sset(STORAGE_KEY, JSON.stringify(list));
   } catch {
     // 저장 공간이 없거나 사파리 개인정보 보호 모드면 저장하지 않고 넘어감
   }
@@ -54,4 +55,4 @@ export function removeLedgerEntry(key: string): LedgerEntry[] {
   saveLedger(next);
   return next;
 }
-export const LEDGER_STORAGE_KEY = STORAGE_KEY;
+export const LEDGER_STORAGE_BASE = STORAGE_KEY; // storageKey()로 감싸서 비교

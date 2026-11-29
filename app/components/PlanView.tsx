@@ -25,11 +25,12 @@ type Props = {
   regenerating?: boolean;
   loadingText?: string;
   savedNote?: string | null;
+  onReport?: (target: string) => void; // 부적절한 AI 답변 신고
 };
 
 export default function PlanView(props: Props) {
   const { data, title, cooked, recipes, onToggleCooked, onRecipeLoaded, onShare, onRename, onDelete } = props;
-  const { onBack, backLabel, onRegenerate, onCancel, regenerating, loadingText, savedNote } = props;
+  const { onBack, backLabel, onRegenerate, onCancel, regenerating, loadingText, savedNote, onReport } = props;
   const { plan, validation, attempts, settings } = data;
   const types = mealTypes(settings);
   const [selected, setSelected] = useState<{ day: number; meal: Meal } | null>(null);
@@ -166,7 +167,9 @@ export default function PlanView(props: Props) {
                 <span className="w-16 shrink-0 text-gray-400">
                   {a.attempt}차 {a.seconds ? `${a.seconds}초` : ""}
                 </span>
-                {a.invalidJson ? (
+                {a.error ? (
+                  <span className="text-orange-600">재요청 실패({a.error}) → 앞선 결과를 보여줘요</span>
+                ) : a.invalidJson ? (
                   <span className="text-orange-600">AI 응답 형식 오류{isLast ? "" : " → 자동 재요청"}</span>
                 ) : issues.length === 0 ? (
                   <span className="text-green-700">
@@ -233,6 +236,11 @@ export default function PlanView(props: Props) {
       )}
 
       <p className="text-center text-xs text-gray-400">칼로리·보관일수는 AI 추정치예요. 알레르기가 있다면 재료를 꼭 확인하세요.</p>
+      {onReport && (
+        <button onClick={() => onReport(title ?? "식단표")} className="mx-auto block text-xs text-gray-400 underline">
+          🚩 AI 답변이 이상하면 신고하기
+        </button>
+      )}
 
       {selected && (
         <RecipeSheet
@@ -244,6 +252,7 @@ export default function PlanView(props: Props) {
           onToggleCooked={onToggleCooked ? () => onToggleCooked(mealKey(selected.day, selected.meal.meal_type)) : undefined}
           onLoaded={(r) => onRecipeLoaded?.(mealKey(selected.day, selected.meal.meal_type), r)}
           onClose={() => setSelected(null)}
+          onReport={onReport ? () => onReport(`${selected.meal.menu} 레시피`) : undefined}
         />
       )}
     </div>
@@ -280,8 +289,9 @@ function RecipeSheet(props: {
   onToggleCooked?: () => void;
   onLoaded: (r: Recipe) => void;
   onClose: () => void;
+  onReport?: () => void;
 }) {
-  const { day, meal, settings, initial, cooked, onToggleCooked, onLoaded, onClose } = props;
+  const { day, meal, settings, initial, cooked, onToggleCooked, onLoaded, onClose, onReport } = props;
   const cacheKey = `${settings.people}|${settings.avoid.join(",")}|${meal.menu}|${meal.ingredients
     .map((g) => `${g.name}${g.amount}`)
     .join(",")}`;
@@ -397,6 +407,11 @@ function RecipeSheet(props: {
         <button onClick={onClose} className="mt-3 w-full rounded-2xl bg-gray-100 py-3 font-semibold">
           닫기
         </button>
+        {onReport && recipe && (
+          <button onClick={onReport} className="mx-auto mt-3 block text-xs text-gray-400 underline">
+            🚩 이 레시피 신고하기
+          </button>
+        )}
       </div>
     </div>
   );

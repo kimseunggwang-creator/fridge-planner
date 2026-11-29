@@ -1,4 +1,5 @@
 import type { ReceiptResult } from "./receipt";
+import { sget, sset } from "./storage";
 
 // 같은 사진을 다시 분석하면 AI를 또 부르지 않고 저장된 결과를 바로 보여줌 (이 기기에만 저장)
 // 예시 영수증 체험이나 발표 데모를 반복할 때 기다리지 않아도 됨
@@ -21,7 +22,7 @@ export async function hashBlob(blob: Blob): Promise<string | null> {
 
 function load(): Entry[] {
   try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? "[]") as Entry[];
+    const list = JSON.parse(sget(KEY) ?? "[]") as Entry[];
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
@@ -40,11 +41,11 @@ export function putCachedReceipt(hash: string | null, result: ReceiptResult) {
   void _ignored;
   const next = [{ hash, savedAt: Date.now(), result: clean }, ...rest].slice(0, MAX);
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    sset(KEY, JSON.stringify(next));
   } catch {
     // 저장 공간이 부족하면 캐시는 포기 (기능에는 지장 없음)
     try {
-      localStorage.setItem(KEY, JSON.stringify(next.slice(0, 2)));
+      sset(KEY, JSON.stringify(next.slice(0, 2)));
     } catch {
       // 무시
     }

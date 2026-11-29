@@ -1,4 +1,6 @@
-// 사용자 식단 설정 (이 기기 브라우저에 저장)
+import { sget, sset } from "./storage";
+
+// 사용자 식단 설정 (이 기기 브라우저에 사용자별로 저장)
 export type Settings = {
   people: number; // 인원 수
   skipBreakfast: boolean; // 아침 생략
@@ -12,7 +14,7 @@ const KEY = "fridge-planner-settings";
 
 export function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = sget(KEY);
     if (!raw) return DEFAULT_SETTINGS;
     return sanitizeSettings(JSON.parse(raw));
   } catch {
@@ -22,7 +24,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    sset(KEY, JSON.stringify(s));
   } catch {
     // 저장 실패는 무시
   }

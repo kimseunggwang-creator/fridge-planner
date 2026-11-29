@@ -51,7 +51,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function callPlan(body) {
   const res = await fetch(`${BASE}/api/plan`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", cookie: COOKIE },
     body: JSON.stringify(body),
   });
   const text = await res.text();
@@ -77,15 +77,51 @@ try {
   process.exit(1);
 }
 
+// 로그인 (앱 API는 로그인한 사람만 쓸 수 있음) → .env.local의 APP_USER_1 계정 사용
+function firstAccount() {
+  if (args.id && args.password) return { id: args.id, password: args.password };
+  try {
+    const env = fs.readFileSync(path.join(ROOT, ".env.local"), "utf8");
+    const line = env.split(/\r?\n/).find((l) => l.startsWith("APP_USER_1="));
+    if (!line) return null;
+    const [id, password] = line.slice("APP_USER_1=".length).replace(/^['"]|['"]$/g, "").split("|");
+    return { id: id.trim(), password: password.trim() };
+  } catch {
+    return null;
+  }
+}
+const account = firstAccount();
+if (!account) {
+  console.error(".env.local에 APP_USER_1이 없어요. 로그인 계정을 먼저 설정하세요. (또는 --id=아이디 --password=비밀번호)");
+  process.exit(1);
+}
+const loginRes = await fetch(`${BASE}/api/auth/login`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(account),
+});
+if (!loginRes.ok) {
+  console.error("실험용 로그인 실패:", (await loginRes.json().catch(() => ({}))).error ?? loginRes.status);
+  process.exit(1);
+}
+const COOKIE = (loginRes.headers.get("set-cookie") ?? "").split(";")[0];
+console.log(`실험용 로그인: ${account.id}`);
+
 const rows = [];
 const total = cases.length * MODELS.length * PROMPTS.length * THINKING.length * REPEAT;
 let n = 0;
+let stopReason = null; // 하루 한도에 걸리면 남은 실험을 멈추고 지금까지 결과만 저장
 
 for (const c of cases) {
+  if (stopReason) break;
   for (const model of MODELS) {
+    if (stopReason) break;
     for (const promptVersion of PROMPTS) {
+      if (stopReason) break;
       for (const thinking of THINKING) {
+        if (stopReason) break;
         for (let r = 1; r <= REPEAT; r++) {
+          if (stopReason) break;
           n++;
           const label = `[${n}/${total}] ${c.id} | ${model || "기본 모델"} | ${promptVersion} | thinking=${thinking} | #${r}`;
           const row = { case: c.id, days: c.days, model: model || "(기본)", prompt: promptVersion, thinking, run: r };
@@ -100,13 +136,23 @@ for (const c of cases) {
           try {
             for (let a = 1; a <= MAX_ATTEMPTS; a++) {
               attempts = a;
-              const { status, body } = await callPlan({
+              const payload = {
                 ingredients: c.ingredients,
                 days: c.days,
                 settings: c.settings,
                 previous,
                 overrides: { thinking, model: model || undefined, promptVersion },
-              });
+              };
+              let { status, body } = await callPlan(payload);
+              if (status === 429 && body?.code === "RATE_LIMIT" && Number(body?.retryAfter) > 0 && Number(body.retryAfter) <= 90) {
+                console.log(`${label} → 분당 한도, ${body.retryAfter}초 기다렸다가 다시 시도`);
+                await sleep((Number(body.retryAfter) + 1) * 1000);
+                ({ status, body } = await callPlan(payload));
+              }
+              if (status === 429 && body?.code === "RATE_LIMIT_DAY") {
+                stopReason = `하루 무료 한도를 다 써서 실험을 멈췄어요. ${body.error ?? ""} 지금까지 결과만 저장해요.`;
+                throw new Error("하루 한도");
+              }
               aiSeconds += Number(body?.seconds) || 0;
               if (status === 422 && body?.error === "INVALID_JSON") {
                 invalid++;
@@ -142,6 +188,7 @@ for (const c of cases) {
             row.error = String(e?.message ?? e).slice(0, 200).replace(/[\n,]/g, " ");
             row.wall_seconds = Math.round((Date.now() - started) / 100) / 10;
             console.log(`${label} → 오류: ${row.error}`);
+            if (stopReason) console.log("\n⛔ " + stopReason);
           }
           rows.push(row);
           if (n < total) await sleep(DELAY_MS);
@@ -189,7 +236,7 @@ const summary = `# 식단 생성 비교 실험 결과
 - 실행 일시: ${new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
 - 케이스: ${cases.map((c) => `${c.id}(${c.days}일)`).join(", ")}
 - 반복: 조건마다 ${REPEAT}회, 최대 시도 ${MAX_ATTEMPTS}회 (1차 + 자동 재요청)
-
+${stopReason ? `- ⛔ ${stopReason}\n` : ""}
 ${lines.join("\n")}
 
 지표 설명

@@ -61,6 +61,12 @@ async function readResult<T>(res: Response, onProgress?: (p: Progress) => void):
   }
 }
 
+// 로그인이 풀린 경우(쿠키 만료 등) 화면에 알려서 로그인 화면으로 보냄
+export const AUTH_EXPIRED_EVENT = "fp:auth-expired";
+function checkAuth(res: Response) {
+  if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+}
+
 function unwrap<T>(r: ApiResult<T>): T {
   if (!r.ok) {
     const msg = (r.data as { error?: string } | null)?.error;
@@ -82,6 +88,7 @@ export async function postJsonRaw<T>(
     body: JSON.stringify(body),
     signal,
   });
+  checkAuth(res);
   return readResult<T>(res, onProgress);
 }
 
@@ -96,6 +103,7 @@ export async function postForm<T>(
   onProgress?: (p: Progress) => void
 ): Promise<T> {
   const res = await fetch(url, { method: "POST", body: form, signal });
+  checkAuth(res);
   return unwrap(await readResult<T>(res, onProgress));
 }
 

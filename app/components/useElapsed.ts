@@ -29,6 +29,6 @@ export function waitMessage(kind: "receipt" | "plan" | "fridge" | "recipe", sec:
   const list = base[kind];
   let text = list[Math.min(list.length - 1, Math.floor(sec / 12))];
   if (kind === "plan" && attempt > 1) text = `검증에서 문제 발견 → AI에게 ${attempt}차 재요청 중`;
-  const slow = sec >= 60 ? " · 무료 AI 서버가 붐비면 1-2분 걸릴 수 있어요" : "";
+  const slow = sec >= 60 ? " · AI 서버가 붐비면 1-2분 걸릴 수 있어요" : "";
   return `${text}… ${sec}초${slow}`;
 }

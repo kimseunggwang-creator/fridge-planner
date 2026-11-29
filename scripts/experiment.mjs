@@ -181,16 +181,30 @@ function score(data, truth, rawText = "") {
 const rows = [];
 const total = images.length * PROMPT_KEYS.length * MODELS.length * THINKING.length * REPEAT;
 let n = 0;
+let stopReason = null; // 하루 한도에 걸리면 남은 실험을 멈추고 지금까지 결과만 저장
+
+// 429 오류 내용: 하루 한도(PerDay)인지, 몇 초 뒤 다시 하라는지
+function quotaInfo(err) {
+  const msg = String(err?.message ?? err);
+  const d = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) ?? msg.match(/retry in (\d+(?:\.\d+)?)\s*s/i);
+  const is429 = err?.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg);
+  return { is429, perDay: /PerDay/i.test(msg), retryAfter: d ? Math.ceil(Number(d[1])) : null };
+}
 
 for (const img of images) {
+  if (stopReason) break;
   const truth = JSON.parse(fs.readFileSync(path.join(TRUTH_DIR, img.replace(/\.[^.]+$/, ".json")), "utf8"));
   const base64 = fs.readFileSync(path.join(RECEIPT_DIR, img)).toString("base64");
   const mimeType = img.toLowerCase().endsWith(".png") ? "image/png" : img.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg";
 
   for (const model of MODELS) {
+    if (stopReason) break;
     for (const promptKey of PROMPT_KEYS) {
+      if (stopReason) break;
       for (const thinking of THINKING) {
+        if (stopReason) break;
         for (let r = 1; r <= REPEAT; r++) {
+          if (stopReason) break;
           n++;
           const label = `[${n}/${total}] ${img} | ${model} | ${promptKey} | thinking=${thinking} | #${r}`;
           // Claude는 thinking 옵션 비교 대상에서 제외 (default 한 번만 실행)
@@ -199,7 +213,16 @@ for (const img of images) {
           const started = Date.now();
           const row = { image: img, model, prompt: promptKey, thinking, run: r };
           try {
-            const res = await callModel(model, PROMPTS[promptKey], mimeType, base64, model.startsWith("claude") ? "default" : thinking);
+            let res;
+            try {
+              res = await callModel(model, PROMPTS[promptKey], mimeType, base64, model.startsWith("claude") ? "default" : thinking);
+            } catch (err) {
+              const q = quotaInfo(err);
+              if (!q.is429 || q.perDay || !q.retryAfter || q.retryAfter > 90) throw err;
+              console.log(`${label} → 분당 한도, ${q.retryAfter}초 기다렸다가 다시 시도`);
+              await sleep((q.retryAfter + 1) * 1000);
+              res = await callModel(model, PROMPTS[promptKey], mimeType, base64, model.startsWith("claude") ? "default" : thinking);
+            }
             row.seconds = (Date.now() - started) / 1000;
             if (model.startsWith("claude")) row.thinking = "-";
             row.input_tokens = res.usage.input ?? "";
@@ -228,6 +251,10 @@ for (const img of images) {
             row.seconds = (Date.now() - started) / 1000;
             row.error = String(e?.message ?? e).slice(0, 200).replace(/[\n,]/g, " ");
             console.log(`${label} → 오류: ${row.error}`);
+            if (quotaInfo(e).perDay) {
+              stopReason = `${model}의 하루 무료 한도를 다 써서 실험을 멈췄어요. (미국 태평양 자정에 초기화) 지금까지 결과만 저장해요.`;
+              console.log("\n⛔ " + stopReason);
+            }
           }
           rows.push(row);
           if (n < total) await sleep(DELAY_MS);
@@ -323,7 +350,7 @@ const summary = `# 영수증 인식 비교 실험 결과
 - 실행 일시: ${new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
 - 영수증: ${images.join(", ")}
 - 반복: 조건마다 ${REPEAT}회
-
+${stopReason ? `- ⛔ ${stopReason}\n` : ""}
 ${lines.join("\n")}
 
 지표 설명

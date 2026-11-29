@@ -3,9 +3,12 @@ import { generate, parseJson } from "@/lib/gemini";
 import { FRIDGE_PROMPT, normalizeFridgeItems } from "@/lib/fridge";
 import { streamJson } from "@/lib/stream";
 import { rateLimit } from "@/lib/ratelimit";
+import { requireUser } from "@/lib/auth";
 
 // 냉장고·식재료 사진 → 집에 이미 있는 재료 목록
 export async function POST(req: Request) {
+  const user = requireUser(req);
+  if (user instanceof Response) return user;
   const limited = rateLimit(req);
   if (limited) return limited;
 
@@ -25,9 +28,10 @@ export async function POST(req: Request) {
   const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
   const mimeType = file.type || "image/jpeg";
 
-  return streamJson(async () => {
+  return streamJson(async (emit) => {
     const ai = await generate({
       label: "fridge",
+      onWait: (seconds) => emit({ stage: "waiting", seconds }),
       contents: [{ role: "user", parts: [{ inlineData: { mimeType, data: base64 } }, { text: FRIDGE_PROMPT }] }],
     });
     const data = parseJson<{ is_food_photo?: boolean; items?: unknown[] }>(ai.text);

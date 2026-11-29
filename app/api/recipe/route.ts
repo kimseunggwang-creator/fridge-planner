@@ -5,8 +5,11 @@ import { buildRecipePrompt, type Recipe } from "@/lib/recipe";
 import { findAvoidWord, sanitizeSettings } from "@/lib/settings";
 import { streamJson } from "@/lib/stream";
 import { rateLimit } from "@/lib/ratelimit";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(req: Request) {
+  const user = requireUser(req);
+  if (user instanceof Response) return user;
   const limited = rateLimit(req);
   if (limited) return limited;
 
@@ -22,9 +25,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "메뉴 정보가 없어요." }, { status: 400 });
   }
 
-  return streamJson(async () => {
+  return streamJson(async (emit) => {
     const ai = await generate({
       label: "recipe",
+      onWait: (seconds) => emit({ stage: "waiting", seconds }),
       contents: [{ role: "user", parts: [{ text: buildRecipePrompt(meal, settings) }] }],
     });
 

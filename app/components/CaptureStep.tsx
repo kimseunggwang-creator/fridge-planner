@@ -5,6 +5,7 @@ import type { ReceiptResult } from "@/lib/receipt";
 import { ApiError, errorText, isAbort, postForm, resizeImage } from "@/lib/client";
 import { getCachedReceipt, hashBlob, putCachedReceipt } from "@/lib/receiptCache";
 import { useElapsed, waitMessage } from "./useElapsed";
+import RetryCountdown from "./RetryCountdown";
 
 type NotReceipt = { message: string; canForce: boolean };
 
@@ -18,6 +19,8 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notReceipt, setNotReceipt] = useState<NotReceipt | null>(null);
+  const [wait, setWait] = useState<{ seconds: number; at: number } | null>(null); // 분당 한도로 서버가 기다리는 중
+  const [limitRetry, setLimitRetry] = useState<{ seconds: number; force: boolean } | null>(null); // 다시 시도까지 남은 시간
   const abortRef = useRef<AbortController | null>(null);
   const sec = useElapsed(loading);
 
@@ -67,6 +70,8 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
     abortRef.current = controller;
     setLoading(true);
     setVerified(false);
+    setWait(null);
+    setLimitRetry(null);
     setError(null);
     setNotReceipt(null);
     try {
@@ -79,6 +84,7 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
 
       const result = await postForm<ReceiptResult>("/api/receipt", form, controller.signal, (p) => {
         if (p.stage === "verified") setVerified(true);
+        if (p.stage === "waiting") setWait({ seconds: Number(p.seconds) || 0, at: Date.now() });
       });
       if (result.items.length === 0) {
         throw new Error("영수증에서 품목을 찾지 못했어요. 밝은 곳에서 영수증 전체가 보이게 다시 찍어 주세요.");
@@ -87,13 +93,17 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
       onAnalyzed(result);
     } catch (e) {
       if (isAbort(e)) return;
+      const retryAfter = Number((e as ApiError)?.data && ((e as ApiError).data as { retryAfter?: number }).retryAfter);
       if (e instanceof ApiError && e.code === "NOT_RECEIPT") {
         setNotReceipt({ message: e.message, canForce: Boolean((e.data as { canForce?: boolean })?.canForce) });
+      } else if (e instanceof ApiError && e.code === "RATE_LIMIT" && retryAfter > 0) {
+        setLimitRetry({ seconds: retryAfter, force: Boolean(opts.force) });
       } else {
         setError(errorText(e));
       }
     } finally {
       setLoading(false);
+      setWait(null);
       abortRef.current = null;
     }
   }
@@ -111,7 +121,10 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
     }
   }
 
-  const loadingText = verified
+  const waitLeft = wait ? Math.max(0, wait.seconds - Math.floor((Date.now() - wait.at) / 1000)) : 0;
+  const loadingText = waitLeft > 0
+    ? `⏳ 사용량 제한 — ${waitLeft}초 기다렸다가 자동으로 다시 시도해요`
+    : verified
     ? `✅ 영수증 확인 완료 · ${waitMessage("receipt", sec)}`
     : sec < 8
       ? `영수증인지 확인하는 중… ${sec}초`
@@ -194,6 +207,10 @@ export default function CaptureStep({ onAnalyzed }: { onAnalyzed: (r: ReceiptRes
         <button onClick={trySample} className="w-full rounded-2xl border border-green-600 py-3 text-sm font-semibold text-green-700">
           영수증이 없다면? 예시 영수증으로 체험하기
         </button>
+      )}
+
+      {limitRetry && !loading && (
+        <RetryCountdown seconds={limitRetry.seconds} onRetry={() => analyze({ force: limitRetry.force })} />
       )}
 
       {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-600">{error}</p>}

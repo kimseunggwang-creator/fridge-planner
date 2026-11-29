@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { ReceiptResult } from "@/lib/receipt";
-import { computeMaxDays, ingredientsKey, type Ingredient } from "@/lib/ingredients";
+import { checkFeasibility, computeMaxDays, ingredientsKey, itemToIngredient, type Ingredient } from "@/lib/ingredients";
 import { findAvoidWord, type Settings } from "@/lib/settings";
 import { fridgeToIngredients, type FridgeItem } from "@/lib/fridge";
 import { errorText, isAbort, postForm, resizeImage } from "@/lib/client";
@@ -26,12 +26,14 @@ type Props = {
   onRetake: () => void;
   onViewPlan?: () => void; // 이미 만든 식단이 있으면 바로 보기
   planIngredientsKey?: string | null; // 그 식단을 만들 때 쓴 재료
+  allergyAllowed: boolean; // [선택] 건강정보 동의 여부
+  onEnableAllergy: () => void;
 };
 
 export default function EditStep(props: Props) {
   const { receipt, ingredients, onChange, onGenerate, onCancel, settings, onSettingsChange, loading, loadingText, error } =
     props;
-  const { onRetake, onViewPlan, planIngredientsKey } = props;
+  const { onRetake, onViewPlan, planIngredientsKey, allergyAllowed, onEnableAllergy } = props;
 
   // 알레르기·못 먹는 재료는 식단에서 자동 제외
   const usable = useMemo(
@@ -101,7 +103,16 @@ export default function EditStep(props: Props) {
     }
   }
 
-  const others = receipt.items.filter((it) => it.meal_role === "snack" || it.meal_role === "none");
+  // 간식·비식품으로 빠진 품목 (눌러서 재료로 넣을 수 있음)
+  const others = receipt.items.filter(
+    (it) => (it.meal_role === "snack" || it.meal_role === "none") && !ingredients.some((i) => i.id === it.id)
+  );
+  const feasible = useMemo(() => checkFeasibility(ingredients, usable), [ingredients, usable]);
+
+  function includeItem(id: number) {
+    const it = receipt.items.find((x) => x.id === id);
+    if (it) onChange([...ingredients, { ...itemToIngredient(it, "main"), confidence: "low" }]);
+  }
   // 식단을 만든 뒤 재료를 바꿨는지 (바꿨으면 다시 만들어야 반영됨)
   const planIsStale = Boolean(onViewPlan && planIngredientsKey && planIngredientsKey !== ingredientsKey(usable));
   const lowCount = ingredients.filter((i) => i.confidence === "low").length;
@@ -147,10 +158,15 @@ export default function EditStep(props: Props) {
         </div>
         <p className="mb-3 text-xs text-gray-500">AI가 읽은 값이에요. 틀린 부분은 직접 고쳐 주세요. (양·보관일수는 추정치)</p>
 
-        {ingredients.length === 0 && (
-          <p className="mb-3 rounded-xl bg-white p-4 text-center text-sm text-gray-500">
-            영수증에 식단에 쓸 재료가 없어요. 아래에서 직접 추가하거나 냉장고 사진을 찍어 주세요.
-          </p>
+        {!feasible.ok && (
+          <div className="mb-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm" role="alert">
+            <p className="font-bold text-red-700">🚫 이대로는 식단을 만들 수 없어요</p>
+            <p className="mt-1 text-red-700">{feasible.reason}</p>
+            <p className="mt-2 text-xs text-red-600">
+              아래에서 재료를 직접 추가하거나, 냉장고 사진을 찍거나,
+              {others.length > 0 ? " 빠진 품목을 눌러 재료로 넣어 주세요." : " 다른 영수증을 찍어 주세요."}
+            </p>
+          </div>
         )}
 
         <ul className="space-y-3">
@@ -279,12 +295,31 @@ export default function EditStep(props: Props) {
         )}
 
         {others.length > 0 && (
-          <p className="mt-3 text-xs text-gray-400">식단에서 제외(간식·비식품): {others.map((o) => o.name).join(", ")}</p>
+          <div className="mt-4">
+            <p className="text-xs text-gray-500">간식·음료·비식품이라 뺐어요. 요리에 쓸 거면 눌러서 넣으세요.</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {others.map((o) => (
+                <button
+                  key={o.id}
+                  onClick={() => includeItem(o.id)}
+                  className="rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-700"
+                >
+                  + {o.name}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </section>
 
-      <SettingsCard settings={settings} onChange={onSettingsChange} />
+      <SettingsCard
+        settings={settings}
+        onChange={onSettingsChange}
+        allergyAllowed={allergyAllowed}
+        onEnableAllergy={onEnableAllergy}
+      />
 
+      {feasible.ok && (
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <div className="flex items-baseline justify-between">
           <h2 className="font-bold">📅 기간 선택</h2>
@@ -307,15 +342,18 @@ export default function EditStep(props: Props) {
         <p className="mt-2 text-xs text-gray-500">
           Max는 재료 양(약 {byQuantity}일분)과 가장 긴 보관일수({byShelf}일) 중 짧은 쪽으로 정해져요. (최대 14일)
         </p>
+        {feasible.warning && <p className="mt-2 rounded-lg bg-yellow-50 p-2 text-xs text-yellow-800">💡 {feasible.warning}</p>}
       </section>
+      )}
 
       <button
         onClick={() => onGenerate(safeDays)}
-        disabled={loading || usable.length === 0 || hasBlankName}
+        disabled={loading || !feasible.ok || hasBlankName}
         className="w-full rounded-2xl bg-green-600 py-4 font-semibold text-white disabled:bg-gray-300"
       >
-        {loading ? loadingText : `${safeDays}일 식단 만들기`}
+        {loading ? loadingText : feasible.ok ? `${safeDays}일 식단 만들기` : "🚫 식단을 만들 수 없어요"}
       </button>
+      {!loading && !feasible.ok && <p className="text-center text-xs text-red-600">{feasible.reason}</p>}
       {loading && (
         <button onClick={onCancel} className="w-full text-sm text-gray-500 underline">
           취소

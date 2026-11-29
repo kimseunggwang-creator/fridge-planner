@@ -1,5 +1,6 @@
 import type { PlanResult } from "./plan";
 import type { Recipe } from "./recipe";
+import { sget, sset } from "./storage";
 
 // "내 식단": 만든 식단을 자동으로 모아 두는 목록 (이 기기 브라우저에 저장)
 // 새 영수증을 찍거나 다시 짜도 이전 식단이 사라지지 않음
@@ -32,7 +33,7 @@ function isValid(p: unknown): p is SavedPlan {
 
 export function loadPlans(): SavedPlan[] {
   try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const list = JSON.parse(sget(KEY) ?? "[]");
     if (!Array.isArray(list)) return [];
     return list
       .filter(isValid)
@@ -48,7 +49,7 @@ function write(list: SavedPlan[]): boolean {
   let l = [...list].sort((a, b) => b.createdAt - a.createdAt);
   for (;;) {
     try {
-      localStorage.setItem(KEY, JSON.stringify(l));
+      sset(KEY, JSON.stringify(l));
       return true;
     } catch {
       if (l.length <= 1) return false;
@@ -103,7 +104,7 @@ export function saveRecipeToPlan(id: string, key: string, recipe: Recipe): Saved
   return updatePlan(id, (p) => ({ recipes: { ...p.recipes, [key]: recipe } }));
 }
 
-export const PLANS_STORAGE_KEY = KEY;
+export const PLANS_STORAGE_BASE = KEY; // storageKey()로 감싸서 비교
 
 // 브라우저에 "이 사이트 데이터는 지우지 말아 달라"고 요청 (지원하는 브라우저에서만)
 export async function requestPersistentStorage() {
